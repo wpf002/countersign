@@ -3,6 +3,7 @@ import { createDb } from "./db.js";
 import { loadEnv } from "./env.js";
 import { anthropicComplete } from "./lib/anthropic.js";
 import { deliverPending, transportsFromEnv } from "./lib/delivery.js";
+import { ocrStatus } from "./lib/ocr.js";
 import { slaSweep } from "./service.js";
 
 const DELIVERY_INTERVAL_MS = 15_000;
@@ -35,3 +36,6 @@ process.on("SIGTERM", shutdown);
 await app.listen({ port: env.API_PORT, host: "0.0.0.0" });
 app.log.info(`AI review ${complete ? "on" : "off (set ANTHROPIC_API_KEY to enable)"}`);
 app.log.info(`Delivery: ${Object.keys(transports).join(", ") || "none configured, messages stay in the Outbox"}`);
+const ocr = await ocrStatus();
+if (ocr.available) app.log.info("OCR on");
+else app.log.warn({ reason: ocr.reason }, "OCR off: scanned PDFs will be refused. Install tesseract and poppler.");

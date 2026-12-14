@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ocrAvailable, ocrPdf } from "./ocr.js";
+import { ocrPdf, ocrStatus } from "./ocr.js";
 
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 export const MAX_TEXT_CHARS = 2_000_000;
@@ -47,6 +47,6 @@ export async function extractText(buf: Buffer, kind: "pdf" | "docx" | "txt"): Pr
   const pdf = await getDocumentProxy(new Uint8Array(buf));
   const { text, totalPages } = await pdfText(pdf, { mergePages: false });
   const layer = (Array.isArray(text) ? text : [text]).join("\n\n");
-  if (!looksScanned(layer, totalPages) || !(await ocrAvailable())) return { text: layer, ocr: false };
+  if (!looksScanned(layer, totalPages) || !(await ocrStatus()).available) return { text: layer, ocr: false };
   return { text: await ocrPdf(buf), ocr: true };
 }

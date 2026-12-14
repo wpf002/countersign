@@ -13,14 +13,17 @@ const STEP_TIMEOUT_MS = 60_000;
 const MAX_OUTPUT_BYTES = 10 * 1024 * 1024;
 const LANGUAGE = "eng";
 
-let available: Promise<boolean> | null = null;
+export type OcrStatus = { available: true } | { available: false; reason: string };
 
-/** OCR needs poppler (pdftoppm) and tesseract on PATH. Checked once per process. */
-export function ocrAvailable(): Promise<boolean> {
-  available ??= Promise.all([run("pdftoppm", ["-v"], { timeout: STEP_TIMEOUT_MS }), run("tesseract", ["--version"], { timeout: STEP_TIMEOUT_MS })])
-    .then(() => true)
-    .catch(() => false);
-  return available;
+let status: Promise<OcrStatus> | null = null;
+
+/** OCR needs poppler (pdftoppm) and tesseract on PATH. Checked once per process; the server logs the reason when it's off. */
+export function ocrStatus(): Promise<OcrStatus> {
+  status ??= Promise.all([run("pdftoppm", ["-v"], { timeout: STEP_TIMEOUT_MS }), run("tesseract", ["--version"], { timeout: STEP_TIMEOUT_MS })]).then(
+    (): OcrStatus => ({ available: true }),
+    (e: Error): OcrStatus => ({ available: false, reason: e.message }),
+  );
+  return status;
 }
 
 /** Renders each page to an image and reads it with tesseract. Files go to a private temp folder that is always removed. */
