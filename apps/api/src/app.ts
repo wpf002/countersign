@@ -6,9 +6,10 @@ import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { ACCESS_LEVELS, CATEGORIES, CONTROLS, CRITICALITIES, DATA_CLASSES, EVIDENCE_TYPES, PLAYBOOK, REVIEW_TYPES, classify, packageMarkdown } from "@countersign/core";
 import { z } from "zod";
 import type { Db, User } from "./db.js";
-import type { Env } from "./env.js";
+import { encryptionKeys, type Env } from "./env.js";
 import { openBytes, openText } from "./lib/crypto.js";
-import { MAX_UPLOAD_BYTES, extractText, mimeFor, sha256, sniff } from "./lib/extract.js";
+import { documentStoreFromEnv } from "./lib/storage.js";
+import { MAX_TEXT_CHARS, MAX_UPLOAD_BYTES, extractText, mimeFor, sha256, sniff } from "./lib/extract.js";
 import { registerAuth, sessionUser } from "./auth.js";
 import * as lifecycle from "./lifecycle.js";
 import { markNotificationsSeen, notificationsFor, redactPortalLinks } from "./notifications.js";
@@ -50,7 +51,7 @@ export interface AppOptions {
 
 export async function buildApp(opts: AppOptions) {
   const app = Fastify({ logger: opts.logger ?? false, trustProxy: true, bodyLimit: 1024 * 1024 });
-  const ctx: svc.Ctx = { db: opts.db, env: opts.env, complete: opts.complete, now: opts.now };
+  const ctx: svc.Ctx = { db: opts.db, env: opts.env, complete: opts.complete, now: opts.now, store: documentStoreFromEnv(opts.env) };
 
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(cookie, { secret: opts.env.SESSION_SECRET });
@@ -158,10 +159,11 @@ export async function buildApp(opts: AppOptions) {
     if (file.file.truncated) throw new svc.HttpError(413, "File too large (15 MB max)");
     const kind = sniff(bytes, file.filename);
     if (!kind) throw new svc.HttpError(415, "Upload a PDF, DOCX, TXT or MD file");
-    const text = await extractText(bytes, kind).catch(() => {
+    const extracted = await extractText(bytes, kind).catch((e: Error) => {
+      req.log.warn({ err: e.message, kind }, "Text extraction failed");
       throw new svc.HttpError(422, "Couldn't read that file");
     });
-    return svc.addDocument(ctx, { requestId, type, name: file.filename.replace(/[^\w.\- ()]/g, "_"), mimeType: mimeFor(kind), bytes, text: text.slice(0, 2_000_000), sha256: sha256(bytes), expiresAt, uploadedBy, fromVendor });
+    return svc.addDocument(ctx, { requestId, type, name: file.filename.replace(/[^\w.\- ()]/g, "_"), mimeType: mimeFor(kind), bytes, text: extracted.text.slice(0, MAX_TEXT_CHARS), ocr: extracted.ocr, sha256: sha256(bytes), expiresAt, uploadedBy, fromVendor });
   };
 
   app.post("/api/requests/:id/documents", async (req, reply) => {
@@ -177,15 +179,20 @@ export async function buildApp(opts: AppOptions) {
     const u = auth(req);
     const d = await opts.db.document.findUnique({ where: { id: idParam(req) }, include: { request: true } });
     if (!d || (!svc.isReviewer(u) && d.request.requesterId !== u.id)) throw new svc.HttpError(404, "Not found");
+    if (d.storageKey) {
+      if (!ctx.store) throw new svc.HttpError(503, "Document storage isn't configured");
+      reply.header("cache-control", "no-store");
+      return reply.redirect(await ctx.store.signedDownloadUrl(d.storageKey, d.name, d.mimeType));
+    }
     reply.header("content-type", d.mimeType).header("content-disposition", `attachment; filename="${d.name.replace(/"/g, "")}"`).header("x-content-type-options", "nosniff");
-    return reply.send(openBytes(d, opts.env.FILE_ENCRYPTION_KEY));
+    return reply.send(openBytes(d, encryptionKeys(opts.env)));
   });
   app.get("/api/documents/:id/text", async (req) => {
     const u = auth(req);
     if (!svc.isReviewer(u)) throw new svc.HttpError(403, "Reviewers only");
-    const d = await opts.db.document.findUnique({ where: { id: idParam(req) }, select: { id: true, name: true, type: true, version: true, text: true, encrypted: true } });
+    const d = await opts.db.document.findUnique({ where: { id: idParam(req) }, select: { id: true, name: true, type: true, version: true, text: true, encrypted: true, ocr: true } });
     if (!d) throw new svc.HttpError(404, "Not found");
-    return { id: d.id, name: d.name, type: d.type, version: d.version, text: openText(d, opts.env.FILE_ENCRYPTION_KEY) };
+    return { id: d.id, name: d.name, type: d.type, version: d.version, ocr: d.ocr, text: openText(d, encryptionKeys(opts.env)) };
   });
 
   app.post("/api/findings/:id", async (req) => {

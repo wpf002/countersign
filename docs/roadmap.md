@@ -22,15 +22,11 @@ Verified with core unit tests, API integration tests against Postgres, a product
 | Area | Shipped |
 |---|---|
 | Sign-in | OIDC code flow with PKCE, state and nonce (`openid-client`). First sign-in creates a requester. Production refuses to start without SSO and refuses demo sign-in. |
-| Documents | Uploaded bytes and extracted text encrypted with AES-256-GCM under `FILE_ENCRYPTION_KEY`. Older plaintext rows still read. |
+| Documents | Bytes in a private S3 bucket (server-side encrypted, 5-minute signed download URLs; production requires it). Extracted text AES-256-GCM encrypted, with key rotation through `FILE_ENCRYPTION_KEY_PREVIOUS` and a re-encrypt script. |
+| OCR | Scanned PDFs read with poppler and tesseract, capped at 40 pages, labeled OCR Text in the reader |
 | Delivery | Outbox worker every 15s: Slack webhook, SMTP email, ticket webhook. Exponential backoff from 1 minute to 1 hour, stops after 5 attempts. Admins requeue failures from the Outbox page. |
 | Notifications | Bell with unread count and a tray fed by the outbox |
 | UI | Optimistic finding actions with rollback. Requests, Vendors and Queue tables become labeled cards under 720px. |
-
-## v1.1 Remaining
-
-1. Move document bytes to object storage behind short-lived signed URLs, with key rotation.
-2. OCR for scanned PDFs.
 
 ## v1.2 (Match The Leaders)
 

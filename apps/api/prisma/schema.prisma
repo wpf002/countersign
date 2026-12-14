@@ -204,13 +204,17 @@ model Document {
   size       Int
   sha256     String
   version    Int
-  bytes      Bytes
+  /// null when the file lives in object storage under storageKey
+  bytes      Bytes?
+  storageKey String?
   text       String
+  /// text was read by OCR from page images, so quotes may carry recognition errors
+  ocr        Boolean       @default(false)
   expiresAt  DateTime?
   uploadedBy String
   fromVendor Boolean       @default(false)
   current    Boolean       @default(true)
-  /// bytes hold iv + auth tag + AES-256-GCM ciphertext
+  /// bytes (when held in Postgres) and text hold iv + auth tag + AES-256-GCM ciphertext
   encrypted  Boolean       @default(false)
   createdAt  DateTime      @default(now())
   findings   Finding[]

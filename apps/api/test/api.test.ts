@@ -8,10 +8,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { createDb } from "../src/db.js";
 import { loadEnv } from "../src/env.js";
+import { FIX, intake, multipart, sessionCache } from "./helpers.js";
 
 const env = loadEnv({ NODE_ENV: "test" });
 const db = createDb(env.DATABASE_URL);
-const FIX = join(__dirname, "../../../fixtures");
 let app: Awaited<ReturnType<typeof buildApp>>["app"];
 const ORIGIN = env.WEB_ORIGIN;
 
@@ -36,40 +36,7 @@ afterAll(async () => {
   await db.$disconnect();
 });
 
-const sessions = new Map<string, { cookie: string; origin: string }>();
-
-/** Sessions are reused because the login route is rate limited. */
-async function login(email: string) {
-  const cached = sessions.get(email);
-  if (cached) return cached;
-  const res = await app.inject({ method: "POST", url: "/api/auth/login", payload: { email }, headers: { origin: ORIGIN } });
-  expect(res.statusCode).toBe(200);
-  const c = res.cookies.find((x) => x.name === "cs_session")!;
-  const session = { cookie: `cs_session=${c.value}`, origin: ORIGIN };
-  sessions.set(email, session);
-  return session;
-}
-
-function multipart(fields: Record<string, string>, file: { name: string; content: Buffer; type: string }) {
-  const b = "----cs" + Math.random().toString(16).slice(2);
-  const parts: Buffer[] = [];
-  for (const [k, v] of Object.entries(fields)) parts.push(Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`));
-  parts.push(Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="file"; filename="${file.name}"\r\nContent-Type: ${file.type}\r\n\r\n`), file.content, Buffer.from(`\r\n--${b}--\r\n`));
-  return { payload: Buffer.concat(parts), headers: { "content-type": `multipart/form-data; boundary=${b}` } };
-}
-
-const intake = {
-  vendorName: `Test Vendor ${Date.now()}`,
-  serviceDescription: "HR review tool",
-  businessJustification: "We need structured performance reviews.",
-  category: "SAAS",
-  annualSpendUsd: 30000,
-  dataTypes: ["PERSONAL"],
-  access: "SSO_USER",
-  criticality: "MEDIUM",
-  usesVendorPaper: true,
-  offshoreDataProcessing: false,
-};
+const login = sessionCache(() => app, ORIGIN);
 
 describe("security basics", () => {
   it("rejects unauthenticated access and foreign origins", async () => {

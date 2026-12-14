@@ -19,6 +19,16 @@ const schema = z.object({
   FILE_ENCRYPTION_KEY: z
     .string()
     .refine((v) => Buffer.from(v, "base64").length === ENCRYPTION_KEY_BYTES, "FILE_ENCRYPTION_KEY must be 32 bytes, base64. Generate with: openssl rand -base64 32"),
+  FILE_ENCRYPTION_KEY_PREVIOUS: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v.split(",").map((k) => k.trim()).filter(Boolean) : []))
+    .refine((keys) => keys.every((k) => Buffer.from(k, "base64").length === ENCRYPTION_KEY_BYTES), "Each FILE_ENCRYPTION_KEY_PREVIOUS entry must be 32 bytes, base64"),
+  S3_BUCKET: z.string().optional().transform((v) => v || undefined),
+  S3_REGION: z.string().default("us-east-1"),
+  S3_ENDPOINT: optionalUrl,
+  S3_ACCESS_KEY_ID: z.string().optional().transform((v) => v || undefined),
+  S3_SECRET_ACCESS_KEY: z.string().optional().transform((v) => v || undefined),
   OIDC_ISSUER: optionalUrl,
   OIDC_CLIENT_ID: z.string().optional().transform((v) => v || undefined),
   OIDC_CLIENT_SECRET: z.string().optional().transform((v) => v || undefined),
@@ -33,6 +43,7 @@ const schema = z.object({
 const withRules = schema
   .refine((e) => !e.OIDC_ISSUER || (e.OIDC_CLIENT_ID && e.OIDC_CLIENT_SECRET), { message: "OIDC_ISSUER needs OIDC_CLIENT_ID and OIDC_CLIENT_SECRET", path: ["OIDC_ISSUER"] })
   .refine((e) => e.NODE_ENV !== "production" || e.OIDC_ISSUER, { message: "Production needs single sign-on (OIDC_ISSUER)", path: ["OIDC_ISSUER"] })
+  .refine((e) => e.NODE_ENV !== "production" || e.S3_BUCKET, { message: "Production needs object storage for documents (S3_BUCKET)", path: ["S3_BUCKET"] })
   .transform((e) => ({ ...e, DEMO_LOGIN: e.DEMO_LOGIN ?? e.NODE_ENV !== "production" }))
   .refine((e) => e.NODE_ENV !== "production" || !e.DEMO_LOGIN, { message: "Demo sign-in can't run in production", path: ["DEMO_LOGIN"] });
 
@@ -46,3 +57,6 @@ export function loadEnv(overrides: Partial<Record<keyof Env, unknown>> = {}): En
   }
   return parsed.data;
 }
+
+/** Current key first; older keys only decrypt, so documents survive a rotation until re-sealed. */
+export const encryptionKeys = (env: Pick<Env, "FILE_ENCRYPTION_KEY" | "FILE_ENCRYPTION_KEY_PREVIOUS">) => [env.FILE_ENCRYPTION_KEY, ...env.FILE_ENCRYPTION_KEY_PREVIOUS];

@@ -34,7 +34,7 @@ Web: http://localhost:3000 · API: http://localhost:4000
 
 Port 4000 taken? `API_PORT=4010 API_URL=http://localhost:4010 pnpm dev` (turbo passes both through).
 
-Needs Node 20+, pnpm 10, Postgres 16 (`brew install postgresql@16 && brew services start postgresql@16`).
+Needs Node 20+, pnpm 10, Postgres 16 (`brew install postgresql@16 && brew services start postgresql@16`). OCR needs `brew install tesseract poppler`. Tests also need `brew install minio`; they start their own throwaway server.
 
 Set `ANTHROPIC_API_KEY` in `.env` to add Claude's second opinion on contracts. Without it, the rule engine runs alone.
 
@@ -92,9 +92,24 @@ Every task status change is an event. Elapsed time is split into one bucket per 
 - Uploads: 15 MB cap, type decided by magic bytes, not the client's mimetype. SHA-256 recorded for every version.
 - Append-only audit log of every action, including SSO sign-ins.
 - SSO: OIDC authorization code flow with PKCE, state and nonce, ID token verified against the issuer's keys. Unverified emails are refused. `NODE_ENV=production` won't start without `OIDC_ISSUER` or with `DEMO_LOGIN=true`.
-- Documents: bytes and extracted text are AES-256-GCM encrypted in Postgres with `FILE_ENCRYPTION_KEY` (`openssl rand -base64 32`). Losing the key loses the documents.
+- Documents: with `S3_BUCKET` set, file bytes go to a private bucket with server-side encryption and download through 5-minute signed URLs from the bucket's own origin. Without it (development only) bytes stay in Postgres, AES-256-GCM encrypted. Extracted text is always AES-256-GCM encrypted with `FILE_ENCRYPTION_KEY` (`openssl rand -base64 32`). Losing the key loses the text.
+- Key rotation: move the old key to `FILE_ENCRYPTION_KEY_PREVIOUS`, set a new `FILE_ENCRYPTION_KEY`, run `pnpm --filter @countersign/api rotate-key`, then drop the previous key.
+- Scanned PDFs: when a PDF has under 40 characters of text per page, pages are rendered with `pdftoppm` and read with `tesseract` (40 pages max, temp files removed). The reader marks that text as OCR.
 
-**Before real contracts go in:** move document bytes to object storage, put the LLM call under zero-retention terms, and get the design partner's infosec sign-off.
+**Before real contracts go in:** put the LLM call under zero-retention terms and get the design partner's infosec sign-off.
+
+### Object Storage
+
+| Variable | Value |
+|---|---|
+| `S3_BUCKET` | Private bucket name. Required in production. |
+| `S3_REGION` | Defaults to `us-east-1` |
+| `S3_ENDPOINT` | Only for S3-compatible stores (MinIO, R2). Leave empty for AWS. |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Leave empty to use the AWS default credential chain (instance role). |
+
+The API needs `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on `arn:aws:s3:::BUCKET/documents/*` and nothing else. Keep Block Public Access on.
+
+Local MinIO: `MINIO_KMS_SECRET_KEY=local:$(openssl rand -base64 32) minio server ~/minio-data`, create the bucket, then set `S3_ENDPOINT=http://localhost:9000` and the MinIO root credentials.
 
 ### Delivery
 
@@ -120,6 +135,7 @@ Register `http://localhost:3000/api/auth/oidc/callback` (or `${WEB_ORIGIN}/api/a
 | `pnpm test` | Core unit tests + API integration tests (needs Postgres) |
 | `pnpm db:seed` | Wipe and reseed demo data |
 | `pnpm db:migrate` | New migration after a schema change |
+| `pnpm --filter @countersign/api rotate-key` | Re-encrypt every document under the current key |
 
 ## Running The Pilot
 
@@ -130,4 +146,4 @@ Register `http://localhost:3000/api/auth/oidc/callback` (or `${WEB_ORIGIN}/api/a
 
 ## Not Built Yet
 
-Trust-center import, SIG/CAIQ mapping, ERP/CLM sync (approvals post as a Jira-shaped ticket to a webhook instead), OCR for scanned PDFs, object storage for documents, multi-tenant isolation.
+Trust-center import, SIG/CAIQ mapping, ERP/CLM sync (approvals post as a Jira-shaped ticket to a webhook instead), multi-tenant isolation.

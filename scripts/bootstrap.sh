@@ -15,6 +15,9 @@ command -v node >/dev/null || die "Node 20+ required (brew install node)"
 NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
 [ "$NODE_MAJOR" -ge 20 ] || die "Node 20+ required, found $(node -v)"
 command -v pnpm >/dev/null || { say "Installing pnpm via corepack"; corepack enable && corepack prepare pnpm@10.28.0 --activate; }
+for tool in tesseract pdftoppm minio; do
+  command -v "$tool" >/dev/null || echo "note: $tool not found. OCR needs tesseract and poppler; tests need minio (brew install tesseract poppler minio)"
+done
 command -v psql >/dev/null || die "Postgres client required (brew install postgresql@16 && brew services start postgresql@16)"
 
 say "Writing .env"

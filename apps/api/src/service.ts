@@ -1,4 +1,4 @@
-import { randomBytes, createHash } from "node:crypto";
+import { randomBytes, randomUUID, createHash } from "node:crypto";
 import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,8 +33,9 @@ import {
   type Tier as CoreTier,
 } from "@countersign/core";
 import type { Db, Prisma, Role, User } from "./db.js";
-import type { Env } from "./env.js";
+import { encryptionKeys, type Env } from "./env.js";
 import { encryptBytes, openText, sealText } from "./lib/crypto.js";
+import type { DocumentStore } from "./lib/storage.js";
 import { notify } from "./lib/notify.js";
 
 export class HttpError extends Error {
@@ -46,6 +47,8 @@ export class HttpError extends Error {
 export interface Ctx {
   db: Db;
   env: Env;
+  /** Object storage for document bytes; without it bytes stay encrypted in Postgres. */
+  store?: DocumentStore | null;
   complete?: Complete;
   now?: () => Date;
 }
@@ -385,33 +388,46 @@ const SECURITY_TYPES = ["SOC2", "ISO27001", "QUESTIONNAIRE", "PENTEST", "INSURAN
 
 export async function addDocument(
   ctx: Ctx,
-  opts: { requestId: string; type: CoreEvidence; name: string; mimeType: string; bytes: Buffer; text: string; sha256: string; expiresAt: Date | null; uploadedBy: string; fromVendor: boolean },
+  opts: { requestId: string; type: CoreEvidence; name: string; mimeType: string; bytes: Buffer; text: string; ocr?: boolean; sha256: string; expiresAt: Date | null; uploadedBy: string; fromVendor: boolean },
 ) {
   const r = await ctx.db.vendorRequest.findUnique({ where: { id: opts.requestId } });
   if (!r) throw new HttpError(404, "Request not found");
   if (r.status !== "IN_REVIEW") throw new HttpError(409, "Request is closed");
-  if (!opts.text.trim()) throw new HttpError(422, "No text could be extracted. Scanned PDFs need OCR first.");
+  if (!opts.text.trim()) throw new HttpError(422, "No text could be read from that file. Upload a text-based PDF or DOCX.");
   const prev = await ctx.db.document.aggregate({ where: { requestId: opts.requestId, type: opts.type }, _max: { version: true } });
-  await ctx.db.document.updateMany({ where: { requestId: opts.requestId, type: opts.type }, data: { current: false } });
-  const doc = await ctx.db.document.create({
-    data: {
-      requestId: opts.requestId,
-      type: opts.type,
-      name: opts.name.slice(0, 200),
-      mimeType: opts.mimeType,
-      size: opts.bytes.length,
-      sha256: opts.sha256,
-      version: (prev._max.version ?? 0) + 1,
-      bytes: new Uint8Array(encryptBytes(opts.bytes, ctx.env.FILE_ENCRYPTION_KEY)),
-      text: sealText(opts.text, ctx.env.FILE_ENCRYPTION_KEY),
-      encrypted: true,
-      expiresAt: opts.expiresAt,
-      uploadedBy: opts.uploadedBy,
-      fromVendor: opts.fromVendor,
-      createdAt: now(ctx),
-    },
-  });
-  await audit(ctx, opts.requestId, opts.uploadedBy, "document.uploaded", { type: opts.type, name: doc.name, version: doc.version, sha256: doc.sha256 });
+  const storageKey = ctx.store ? `documents/${opts.requestId}/${randomUUID()}` : null;
+  if (ctx.store && storageKey) await ctx.store.put(storageKey, opts.bytes, opts.mimeType);
+  const key = ctx.env.FILE_ENCRYPTION_KEY;
+  const doc = await ctx.db
+    .$transaction([
+      ctx.db.document.updateMany({ where: { requestId: opts.requestId, type: opts.type }, data: { current: false } }),
+      ctx.db.document.create({
+        data: {
+          requestId: opts.requestId,
+          type: opts.type,
+          name: opts.name.slice(0, 200),
+          mimeType: opts.mimeType,
+          size: opts.bytes.length,
+          sha256: opts.sha256,
+          version: (prev._max.version ?? 0) + 1,
+          bytes: storageKey ? null : new Uint8Array(encryptBytes(opts.bytes, key)),
+          storageKey,
+          text: sealText(opts.text, key),
+          ocr: opts.ocr ?? false,
+          encrypted: true,
+          expiresAt: opts.expiresAt,
+          uploadedBy: opts.uploadedBy,
+          fromVendor: opts.fromVendor,
+          createdAt: now(ctx),
+        },
+      }),
+    ])
+    .then(([, created]) => created)
+    .catch(async (e: unknown) => {
+      if (ctx.store && storageKey) await ctx.store.remove(storageKey);
+      throw e;
+    });
+  await audit(ctx, opts.requestId, opts.uploadedBy, "document.uploaded", { type: opts.type, name: doc.name, version: doc.version, sha256: doc.sha256, ocr: doc.ocr });
 
   if (opts.type === "MSA") await analyzeContract(ctx, doc.id);
   if (SECURITY_TYPES.includes(opts.type)) await analyzeSecurity(ctx, opts.requestId);
@@ -457,7 +473,7 @@ export async function analyzeContract(ctx: Ctx, documentId: string) {
     personalData: intake.dataTypes.some((d) => ["PERSONAL", "SENSITIVE_PERSONAL", "CUSTOMER"].includes(d)),
     vendorTerms: [doc.request.vendor.name.split(/\s+/)[0] ?? ""],
   };
-  const text = openText(doc, ctx.env.FILE_ENCRYPTION_KEY);
+  const text = openText(doc, encryptionKeys(ctx.env));
   const rules = reviewContract(text, reviewCtx);
   await syncFindings(ctx, doc.requestId, ["LEGAL", "PRIVACY"], ["RULE"], doc.id, rules);
   if (ctx.complete) {
@@ -478,7 +494,7 @@ export async function analyzeContract(ctx: Ctx, documentId: string) {
 
 export async function analyzeSecurity(ctx: Ctx, requestId: string) {
   const r = await ctx.db.vendorRequest.findUniqueOrThrow({ where: { id: requestId }, include: { documents: { where: { current: true } }, answers: true } });
-  const evidence = r.documents.map((d) => ({ type: d.type as CoreEvidence, name: d.name, text: openText(d, ctx.env.FILE_ENCRYPTION_KEY), expiresAt: d.expiresAt?.toISOString() ?? null }));
+  const evidence = r.documents.map((d) => ({ type: d.type as CoreEvidence, name: d.name, text: openText(d, encryptionKeys(ctx.env)), expiresAt: d.expiresAt?.toISOString() ?? null }));
   if (r.answers.length && !evidence.some((e) => e.type === "QUESTIONNAIRE")) evidence.push({ type: "QUESTIONNAIRE", name: "Portal answers", text: "", expiresAt: null });
   const res = reviewSecurity({
     tier: r.tier as CoreTier,

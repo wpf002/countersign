@@ -7,7 +7,7 @@ import { Icon } from "../icons";
 import { Empty, OutcomeBadge, Skeleton } from "../primitives";
 import { effectiveOutcome, outcomeClass } from "./shared";
 
-interface DocText { id: string; name: string; type: string; version: number; text: string }
+interface DocText { id: string; name: string; type: string; version: number; text: string; ocr: boolean }
 interface Span { start: number; end: number; finding: Finding }
 
 /** Citations carry offsets; fall back to a text search if the offsets drifted from the stored text. */
@@ -87,6 +87,11 @@ export function DocumentReader({ r, focusId, openFinding }: { r: RequestDetail; 
                   <Icon name="arrow" />
                 </button>
               </div>
+            )}
+            {doc.ocr && (
+              <span className="badge b-neutral" style={{ margin: "4px 12px" }} title="Read from page images. Check quotes against the original file.">
+                OCR Text
+              </span>
             )}
             <h3 style={{ padding: "4px 12px" }}>{spans.length} Cited Clauses</h3>
             {spans.map((s) => (

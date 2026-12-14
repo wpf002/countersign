@@ -11,6 +11,7 @@ import type { Intake } from "@countersign/core";
 import { createDb, type User } from "../src/db.js";
 import { loadEnv } from "../src/env.js";
 import { sha256 } from "../src/lib/extract.js";
+import { documentStoreFromEnv } from "../src/lib/storage.js";
 import * as svc from "../src/service.js";
 
 const env = loadEnv();
@@ -20,7 +21,7 @@ const fx = (f: string) => readFileSync(join(FIX, f), "utf8");
 
 // the scripted cases below span ~343 simulated hours; start early enough to end just before now
 let clock = new Date(Date.now() - 346 * 3_600_000);
-const ctx: svc.Ctx = { db, env: { ...env, SLACK_WEBHOOK_URL: undefined, FAST_LANE_SAMPLE_RATE: 0 }, now: () => clock };
+const ctx: svc.Ctx = { db, env: { ...env, SLACK_WEBHOOK_URL: undefined, FAST_LANE_SAMPLE_RATE: 0 }, now: () => clock, store: documentStoreFromEnv(env) };
 const advance = (hours: number) => {
   clock = new Date(clock.getTime() + hours * 3_600_000);
 };
