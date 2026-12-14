@@ -91,3 +91,17 @@ export interface RequestDetail {
   gate: { ready: boolean; blockers: string[]; rejected: boolean };
   cycle: { elapsedMs: number; buckets: Record<"INTERNAL_QUEUE" | "ACTIVE_REVIEW" | "VENDOR_WAIT" | "APPROVAL_QUEUE", number> };
 }
+
+export type VendorStanding = "IN_REVIEW" | "CURRENT" | "DUE_SOON" | "OVERDUE" | "REJECTED" | "WITHDRAWN";
+
+export interface VendorRow {
+  id: string;
+  name: string;
+  domain: string | null;
+  requestCount: number;
+  latest: { id: string; reference: string; tier: Tier; status: string; closedAt: string | null };
+  standing: VendorStanding;
+  reassessBy: string | null;
+  daysUntilReassess: number | null;
+  nextEvidenceExpiry: string | null;
+}

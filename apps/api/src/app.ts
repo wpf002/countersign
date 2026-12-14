@@ -131,6 +131,7 @@ export async function buildApp(opts: AppOptions) {
     return r;
   });
   app.get("/api/queue", async (req) => svc.queueFor(ctx, auth(req)));
+  app.get("/api/vendors", async (req) => svc.listVendors(ctx, auth(req)));
 
   app.post("/api/tasks/:id/start", async (req) => {
     await svc.transitionTask(ctx, auth(req), idParam(req), { kind: "start" });

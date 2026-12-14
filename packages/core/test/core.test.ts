@@ -14,10 +14,12 @@ import {
   mergeFindings,
   packageMarkdown,
   parseAiFindings,
+  reassessDate,
   reviewContract,
   reviewSecurity,
   selectedForSampling,
   splitSentences,
+  vendorPosture,
   type Intake,
   type Label,
   type Outcome,
@@ -307,5 +309,55 @@ describe("approval gate and package", () => {
     const m = packageMarkdown(p);
     expect(m).toContain("# Approval Package: Acme");
     expect(m).toContain("ok \\| fine");
+  });
+});
+
+describe("vendor posture", () => {
+  const now = new Date("2026-12-14T00:00:00Z");
+  const approved = (closedAt: string, months = 12, extra: Partial<Parameters<typeof vendorPosture>[0][number]> = {}) => ({
+    status: "APPROVED" as const,
+    submittedAt: new Date(closedAt),
+    closedAt: new Date(closedAt),
+    reassessMonths: months,
+    exceptionExpiries: [],
+    evidenceExpiries: [],
+    ...extra,
+  });
+
+  it("returns null for a vendor with no requests", () => {
+    expect(vendorPosture([], now)).toBeNull();
+  });
+
+  it("is current well inside the reassessment window", () => {
+    const p = vendorPosture([approved("2026-06-01T00:00:00Z")], now)!;
+    expect(p.standing).toBe("CURRENT");
+    expect(p.reassessBy?.toISOString().slice(0, 10)).toBe("2027-06-01");
+  });
+
+  it("is due soon within 60 days and overdue after the date", () => {
+    expect(vendorPosture([approved("2026-01-20T00:00:00Z")], now)!.standing).toBe("DUE_SOON");
+    expect(vendorPosture([approved("2025-11-01T00:00:00Z")], now)!.standing).toBe("OVERDUE");
+  });
+
+  it("pulls reassessment forward to the first exception expiry", () => {
+    const p = vendorPosture([approved("2026-06-01T00:00:00Z", 24, { exceptionExpiries: [new Date("2027-01-31T00:00:00Z")] })], now)!;
+    expect(p.reassessBy?.toISOString().slice(0, 10)).toBe("2027-01-31");
+    expect(p.standing).toBe("DUE_SOON");
+  });
+
+  it("uses the latest request, so a new review in flight wins over an old approval", () => {
+    const inFlight = { ...approved("2026-12-01T00:00:00Z"), status: "IN_REVIEW" as const, closedAt: null };
+    const p = vendorPosture([approved("2025-01-01T00:00:00Z"), inFlight], now)!;
+    expect(p.standing).toBe("IN_REVIEW");
+    expect(p.reassessBy).toBeNull();
+  });
+
+  it("reports the next evidence expiry and ignores lapsed ones", () => {
+    const p = vendorPosture([approved("2026-06-01T00:00:00Z", 12, { evidenceExpiries: [new Date("2026-01-01T00:00:00Z"), new Date("2027-03-01T00:00:00Z")] })], now)!;
+    expect(p.nextEvidenceExpiry?.toISOString().slice(0, 10)).toBe("2027-03-01");
+  });
+
+  it("reassessDate keeps the interval when exceptions expire later", () => {
+    expect(reassessDate(new Date("2026-01-15T00:00:00Z"), 6, [new Date("2027-01-01T00:00:00Z")]).toISOString().slice(0, 10)).toBe("2026-07-15");
   });
 });

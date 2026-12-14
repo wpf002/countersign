@@ -19,6 +19,7 @@ import {
   reviewContract,
   reviewSecurity,
   selectedForSampling,
+  vendorPosture,
   type CaseSample,
   type Complete,
   type EvidenceType as CoreEvidence,
@@ -180,6 +181,56 @@ export async function listRequests(ctx: Ctx, user: User) {
       tasks: r.tasks.map((t) => ({ type: t.type, status: t.status, decision: t.decision, overdue: t.status !== "DONE" && t.slaDueAt < now(ctx) })),
       openEscalations: r.findings.filter((f) => (f.reviewerOutcome ?? f.outcome) === "ESCALATE").length,
     };
+  });
+}
+
+export async function listVendors(ctx: Ctx, user: User) {
+  if (!isReviewer(user)) throw new HttpError(403, "Reviewers only");
+  const vendors = await ctx.db.vendor.findMany({
+    include: {
+      requests: {
+        select: {
+          id: true,
+          number: true,
+          tier: true,
+          status: true,
+          submittedAt: true,
+          closedAt: true,
+          reassessMonths: true,
+          exceptions: { select: { expiresAt: true } },
+          documents: { where: { current: true, expiresAt: { not: null } }, select: { expiresAt: true } },
+        },
+      },
+    },
+    orderBy: { name: "asc" },
+  });
+  return vendors.flatMap((v) => {
+    const posture = vendorPosture(
+      v.requests.map((r) => ({
+        status: r.status,
+        submittedAt: r.submittedAt,
+        closedAt: r.closedAt,
+        reassessMonths: r.reassessMonths,
+        exceptionExpiries: r.exceptions.map((e) => e.expiresAt),
+        evidenceExpiries: r.documents.flatMap((d) => (d.expiresAt ? [d.expiresAt] : [])),
+      })),
+      now(ctx),
+    );
+    const latest = [...v.requests].sort((a, b) => b.submittedAt.getTime() - a.submittedAt.getTime())[0];
+    if (!posture || !latest) return [];
+    return [
+      {
+        id: v.id,
+        name: v.name,
+        domain: v.domain,
+        requestCount: v.requests.length,
+        latest: { id: latest.id, reference: reference(latest.number), tier: latest.tier, status: latest.status, closedAt: latest.closedAt },
+        standing: posture.standing,
+        reassessBy: posture.reassessBy,
+        daysUntilReassess: posture.daysUntilReassess,
+        nextEvidenceExpiry: posture.nextEvidenceExpiry,
+      },
+    ];
   });
 }
 

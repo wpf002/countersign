@@ -91,19 +91,24 @@ export interface ApprovalPackage extends PackageInput {
   generatedAt: string;
 }
 
+/** The earlier of the tier's reassessment interval and the first exception expiry. */
+export function reassessDate(decidedAt: Date, reassessMonths: number, exceptionExpiries: Date[]): Date {
+  const due = new Date(decidedAt);
+  due.setUTCMonth(due.getUTCMonth() + reassessMonths);
+  const firstException = [...exceptionExpiries].sort((a, b) => a.getTime() - b.getTime())[0];
+  return firstException && firstException < due ? firstException : due;
+}
+
 export function buildPackage(input: PackageInput, now = new Date()): ApprovalPackage {
   const count = (cat: string[]) => {
     const out: Record<Outcome, number> = { ACCEPTABLE: 0, FALLBACK: 0, ESCALATE: 0 };
     input.findings.filter((f) => cat.includes(f.category)).forEach((f) => out[f.outcome]++);
     return out;
   };
-  let reassessBy: string | null = null;
-  if (input.decision.status === "APPROVED" && input.decision.at) {
-    const d = new Date(input.decision.at);
-    d.setMonth(d.getMonth() + input.reassessMonths);
-    const firstException = input.exceptions.map((e) => e.expiresAt).sort()[0];
-    reassessBy = firstException && firstException < d.toISOString() ? firstException.slice(0, 10) : d.toISOString().slice(0, 10);
-  }
+  const reassessBy =
+    input.decision.status === "APPROVED" && input.decision.at
+      ? reassessDate(new Date(input.decision.at), input.reassessMonths, input.exceptions.map((e) => new Date(e.expiresAt))).toISOString().slice(0, 10)
+      : null;
   return {
     ...input,
     residualRisk: residualRisk(input.tier, input.findings, input.exceptions.length),

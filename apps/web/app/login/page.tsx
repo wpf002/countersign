@@ -4,56 +4,79 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, humanize } from "@/lib/api";
 import type { Me, Role } from "@/lib/types";
-import { publish } from "../ui";
+import { SealMark } from "@/components/icons";
+import { Avatar, Banner } from "@/components/primitives";
+import { publish } from "@/components/session";
 
 const WHAT: Record<Role, string> = {
-  REQUESTER: "Asks for a new vendor and tracks it",
-  PROCUREMENT: "Owns the process and gives final approval",
-  LEGAL: "Reviews the MSA against the playbook",
-  SECURITY: "Reviews SOC 2, questionnaire and evidence",
-  PRIVACY: "Reviews DPA and personal data use",
-  FINANCE: "Signs off on spend over $100k",
-  EXECUTIVE: "Signs off on elevated vendors and critical risk",
-  ADMIN: "Everything, plus baseline import",
+  REQUESTER: "Requests vendors",
+  PROCUREMENT: "Final approval",
+  LEGAL: "MSA review",
+  SECURITY: "SOC 2 and questionnaire",
+  PRIVACY: "DPA and personal data",
+  FINANCE: "Spend over $100k",
+  EXECUTIVE: "Elevated and critical risk",
+  ADMIN: "Everything",
 };
 
 export default function Login() {
-  const [users, setUsers] = useState<Me[]>([]);
+  const [users, setUsers] = useState<Me[] | null>(null);
   const [err, setErr] = useState("");
+  const [pending, setPending] = useState<string | null>(null);
   const router = useRouter();
+
   useEffect(() => {
-    api<Me[]>("/auth/users").then(setUsers).catch((e) => setErr(e.message));
+    api<Me[]>("/auth/users").then(setUsers).catch((e: Error) => setErr(e.message));
   }, []);
+
+  const signIn = async (u: Me) => {
+    setPending(u.id);
+    try {
+      const me = await api<Me>("/auth/login", { method: "POST", json: { email: u.email } });
+      publish({ ...me, email: u.email });
+      router.push(me.role === "REQUESTER" ? "/" : "/queue");
+    } catch (e) {
+      setErr((e as Error).message);
+      setPending(null);
+    }
+  };
+
   return (
-    <main className="page" style={{ maxWidth: 900 }}>
-      <div className="page-head">
-        <div>
-          <h1>Sign In</h1>
-          <p className="sub">Demo mode: pick a person to act as. Production uses your SSO.</p>
+    <main className="login">
+      <section className="login-art">
+        <div className="lines" aria-hidden="true" />
+        <div className="row" style={{ gap: 12, position: "relative" }}>
+          <SealMark />
+          <span style={{ fontFamily: "var(--display)", fontSize: 20 }}>Countersign</span>
         </div>
-      </div>
-      {err && <div className="banner bad">{err}. Is the API running on port 4000?</div>}
-      <div className="login-grid">
-        {users.map((u) => (
-          <button
-            key={u.id}
-            className="card login-card"
-            onClick={async () => {
-              const me = await api<Me>("/auth/login", { method: "POST", json: { email: u.email } });
-              publish({ ...me, email: u.email });
-              router.push(me.role === "REQUESTER" ? "/" : "/queue");
-            }}
-          >
-            <div className="spread">
-              <strong>{u.name}</strong>
-              <span className="badge b-ghost">{humanize(u.role)}</span>
-            </div>
-            <p className="muted small" style={{ marginTop: 6 }}>
-              {WHAT[u.role]}
-            </p>
-          </button>
-        ))}
-      </div>
+        <div style={{ position: "relative" }}>
+          <h1>Every vendor, reviewed and signed.</h1>
+        </div>
+        <div className="sig" style={{ position: "relative" }}>Legal · Security · Privacy</div>
+      </section>
+      <section className="login-pick">
+        <div className="stack-sm">
+          <h1>Sign In</h1>
+          <p className="muted">Demo Mode · Pick A Person</p>
+        </div>
+        {err && <Banner tone="bad">{err}. Check the API is running.</Banner>}
+        <div className="people">
+          {(users ?? []).map((u) => (
+            <button key={u.id} className="person" onClick={() => signIn(u)} disabled={pending !== null} aria-busy={pending === u.id}>
+              <Avatar name={u.name} />
+              <span>
+                <span className="strong" style={{ display: "block" }}>
+                  {u.name}
+                </span>
+                <span className="role">
+                  {humanize(u.role)} · {WHAT[u.role]}
+                </span>
+              </span>
+            </button>
+          ))}
+          {users === null && !err && Array.from({ length: 8 }, (_, i) => <div key={i} className="skeleton" style={{ height: 60 }} />)}
+        </div>
+      </section>
     </main>
   );
 }

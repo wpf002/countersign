@@ -1,10 +1,11 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useEffect, useState } from "react";
-import { api, humanize, when } from "@/lib/api";
+import { api, humanize, relative, when } from "@/lib/api";
 import type { Tier } from "@/lib/types";
-import { TierBadge, useRequireLogin } from "../ui";
+import { Empty, Monogram, Skeleton, TierMark } from "@/components/primitives";
+import { useRequireLogin } from "@/components/session";
 
 interface Item {
   id: string;
@@ -23,75 +24,98 @@ interface Item {
 
 export default function Queue() {
   const me = useRequireLogin();
-  const router = useRouter();
   const [items, setItems] = useState<Item[] | null>(null);
   useEffect(() => {
     if (me) api<Item[]>("/queue").then(setItems).catch(() => setItems([]));
   }, [me]);
   if (!me) return null;
-  const mineNow = (items ?? []).filter((i) => i.status !== "WAITING_VENDOR");
+  const now = (items ?? []).filter((i) => i.status !== "WAITING_VENDOR");
   const parked = (items ?? []).filter((i) => i.status === "WAITING_VENDOR");
-
-  const Table = ({ rows }: { rows: Item[] }) => (
-    <table>
-      <thead>
-        <tr>
-          <th>Vendor</th>
-          <th>Review</th>
-          <th>Tier</th>
-          <th className="num">Open Findings</th>
-          <th>Due</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((i) => (
-          <tr key={i.id} className="link" onClick={() => router.push(`/requests/${i.requestId}`)}>
-            <td>
-              <div style={{ fontWeight: 600 }}>{i.vendor}</div>
-              <div className="muted small mono">{i.reference}</div>
-            </td>
-            <td>
-              {humanize(i.type)} {i.depth === "LIGHT" && <span className="muted small">(light)</span>}
-              {i.status === "ACTIVE" && <span className="badge b-neutral" style={{ marginLeft: 6 }}>In Progress</span>}
-              {i.sampled && <span className="badge b-warn" style={{ marginLeft: 6 }}>Sampled</span>}
-            </td>
-            <td>
-              <TierBadge tier={i.tier} />
-            </td>
-            <td className="num">{i.openFindings || <span className="muted">0</span>}</td>
-            <td>{i.overdue ? <span className="badge b-bad">Overdue · {when(i.slaDueAt)}</span> : <span className="small">{when(i.slaDueAt)}</span>}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
 
   return (
     <main className="page">
       <div className="page-head">
-        <div>
-          <h1>My Queue</h1>
-          <p className="sub">{me.role === "ADMIN" ? "Every open review." : `Open ${humanize(me.role).toLowerCase()} reviews, oldest deadline first.`}</p>
-        </div>
+        <h1>My Queue</h1>
+        {me.role !== "ADMIN" && <span className="badge b-ghost plain">{humanize(me.role)} Reviews</span>}
       </div>
       <div className="stack">
         <section className="card">
           <div className="card-head">
             <h2>Needs You</h2>
-            <span className="muted small">{mineNow.length}</span>
+            <span className="muted small tnum">{now.length}</span>
           </div>
-          {items === null ? <div className="empty">Loading…</div> : mineNow.length ? <Table rows={mineNow} /> : <div className="empty">Inbox zero.</div>}
+          {items === null ? (
+            <Skeleton rows={3} />
+          ) : now.length ? (
+            <QueueTable rows={now} />
+          ) : (
+            <Empty icon="inbox" title="Inbox Zero">
+              <Link href="/" className="btn">
+                All Requests
+              </Link>
+            </Empty>
+          )}
         </section>
         {parked.length > 0 && (
           <section className="card">
             <div className="card-head">
               <h2>Waiting On Vendor</h2>
-              <span className="muted small">Clock is on vendor time</span>
+              <span className="muted small tnum">{parked.length}</span>
             </div>
-            <Table rows={parked} />
+            <QueueTable rows={parked} />
           </section>
         )}
       </div>
     </main>
+  );
+}
+
+function QueueTable({ rows }: { rows: Item[] }) {
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Vendor</th>
+            <th>Review</th>
+            <th>Tier</th>
+            <th className="num">Open Findings</th>
+            <th className="num">Due</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((i) => (
+            <tr key={i.id} className="rowlink">
+              <td>
+                <div className="vendor-cell">
+                  <Monogram name={i.vendor} />
+                  <div>
+                    <Link href={`/requests/${i.requestId}`} className="cover name">
+                      {i.vendor}
+                    </Link>
+                    <div className="muted small mono">{i.reference}</div>
+                  </div>
+                </div>
+              </td>
+              <td>
+                <div className="row">
+                  <span className="strong">{humanize(i.type)}</span>
+                  {i.depth === "LIGHT" && <span className="badge b-ghost plain">Light</span>}
+                  {i.status === "ACTIVE" && <span className="badge b-accent">In Progress</span>}
+                  {i.sampled && <span className="badge b-wait plain">Sampled</span>}
+                </div>
+              </td>
+              <td>
+                <TierMark tier={i.tier} />
+              </td>
+              <td className="num">{i.openFindings ? <span className="strong">{i.openFindings}</span> : <span className="muted">0</span>}</td>
+              <td className="num" title={when(i.slaDueAt)}>
+                {i.overdue ? <span className="badge b-risk">Overdue {relative(i.slaDueAt).replace(" ago", "")}</span> : <span className="tnum">Due {relative(i.slaDueAt)}</span>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

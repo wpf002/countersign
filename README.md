@@ -10,12 +10,12 @@ This repo is the PoC. Its job is to prove or kill one claim: **centralized intak
 |---|---|---|---|
 | Core job | Intake-to-procure orchestration | SaaS price benchmarks and negotiation | The legal + security + privacy review itself |
 | Price (buyer-reported) | ~$27k–$215k/yr, median ~$80–89k | ~$36k–$120k/yr | – |
-| MSA review vs. playbook | Routing to CLM | Service-led | Clause-by-clause with citations and fallback language |
-| SOC 2 reading | Collects it | Collects it | Extracts period, type, opinion, exceptions; flags stale, Type I, qualified |
-| Questionnaire cross-check | No | No | Flags YES answers the SOC 2 contradicts |
+| MSA review vs. playbook | Playbook comparison + redlines (2026) | Service-led | Clause-by-clause with verbatim citations and fallback language |
+| SOC 2 reading | TPRM risk review (2026) | Collects it | Extracts period, type, opinion, exceptions; flags stale, Type I, qualified |
+| Questionnaire cross-check | Intake discrepancy flags | No | Flags YES answers the SOC 2 contradicts |
 | Cycle time split | Total | Total | Active review / internal queue / vendor wait / final sign-off |
 
-Positioning: run alongside Zip or ServiceNow as the review layer, not a replacement. Export approvals as a ticket.
+Positioning: run alongside Zip or ServiceNow as the review layer, not a replacement. Export approvals as a ticket. Full comparison and sources: [docs/market-analysis.md](docs/market-analysis.md).
 
 ## Quick Start
 
@@ -32,6 +32,8 @@ pnpm dev
 
 Web: http://localhost:3000 · API: http://localhost:4000
 
+Port 4000 taken? `API_PORT=4010 API_URL=http://localhost:4010 pnpm dev` (turbo passes both through).
+
 Needs Node 20+, pnpm 10, Postgres 16 (`brew install postgresql@16 && brew services start postgresql@16`).
 
 Set `ANTHROPIC_API_KEY` in `.env` to add Claude's second opinion on contracts. Without it, the rule engine runs alone.
@@ -47,6 +49,10 @@ Sign in at `/login` as any seeded person (demo auth; swap for SSO before real da
 5. **Eve (Executive)** → only she can accept a Critical finding, and her sign-off waits for every other review.
 6. **Priya (Procurement)** → Approve Vendor unlocks only when the gate is clear. Then open the Approval Package (print to PDF or download Markdown).
 7. **Metrics** → live vs. baseline by tier, where time goes, kill criteria, and gold-set + live reviewer agreement.
+8. **Vendors** → every vendor's standing (In Review, Current, Due Soon, Overdue) with reassessment dates and the next evidence expiry.
+9. **Documents tab** on any request → the extracted text with every finding highlighted in place.
+
+Press ⌘K anywhere to jump to a page or request.
 
 ## What's In Here
 
@@ -57,7 +63,8 @@ packages/core     Pure TypeScript, no I/O. Tiering policy, 16-clause MSA playboo
 apps/api          Fastify + Prisma 7 (pg adapter) + Postgres. Service layer, auth,
                   vendor portal, uploads (PDF/DOCX/TXT), outbox, SLA sweep.
 apps/web          Next.js 15. Dashboard, intake with live triage, request workbench,
-                  queue, vendor portal, metrics, approval package, outbox.
+                  queue, vendor registry, document reader, vendor portal, metrics,
+                  approval package, outbox, command palette.
 fixtures/         Sample MSAs, SOC 2 excerpts, gold labels, synthetic 24-case baseline.
 ```
 
@@ -102,4 +109,4 @@ Every task status change is an event. Elapsed time is split into one bucket per 
 
 ## Not Built Yet
 
-Tracked-changes `.docx` redlines, ERP/CLM sync (approvals export as a Jira-shaped ticket instead), OCR for scanned PDFs, a worker to send queued emails, multi-tenant isolation.
+Tracked-changes `.docx` redlines, CUEC and bridge-letter extraction from SOC 2s, trust-center import, ERP/CLM sync (approvals export as a Jira-shaped ticket instead), OCR for scanned PDFs, a worker to send queued emails, multi-tenant isolation.

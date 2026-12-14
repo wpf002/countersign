@@ -24,6 +24,23 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
 export const days = (n: number) => (n < 1 ? `${Math.max(0, Math.round(n * 24))}h` : `${n.toFixed(1)}d`);
 export const pct = (n: number | null | undefined) => (n == null ? "–" : `${Math.round(n * 100)}%`);
 export const usd = (n: number) => `$${n.toLocaleString("en-US")}`;
+export const date = (s: string) => new Date(s).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+export const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w.charAt(0).toUpperCase())
+    .join("");
+
+const HOUR_MS = 3_600_000;
+/** "in 6h", "2d ago": compact relative time for due dates and activity. */
+export function relative(s: string, now = Date.now()): string {
+  const diff = new Date(s).getTime() - now;
+  const hours = Math.abs(diff) / HOUR_MS;
+  const span = hours < 1 ? `${Math.max(1, Math.round(hours * 60))}m` : hours < 48 ? `${Math.round(hours)}h` : `${Math.round(hours / 24)}d`;
+  return diff >= 0 ? `in ${span}` : `${span} ago`;
+}
 export const when = (s: string) => new Date(s).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 export const humanize = (s: string) => s.toLowerCase().replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 

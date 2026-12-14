@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { use, useEffect, useState } from "react";
-import { api, evidence, days, humanize, usd } from "@/lib/api";
+import { api, date, days, evidence, humanize, usd } from "@/lib/api";
 import type { Outcome, Tier } from "@/lib/types";
-import { OutcomeBadge, TierBadge, useRequireLogin } from "../../../ui";
+import { Icon, SealMark } from "@/components/icons";
+import { Banner, OutcomeBadge, Skeleton, TierMark } from "@/components/primitives";
+import { useRequireLogin } from "@/components/session";
 
 interface Pkg {
   reference: string;
@@ -22,10 +24,12 @@ interface Pkg {
   decision: { status: string; by: string | null; at: string | null };
   residualRisk: string;
   reassessBy: string | null;
-  summary: { legal: Record<Outcome, number>; security: Record<Outcome, number>; openEscalations: number };
   cycle: { elapsedDays: number; activeDays: number; queueDays: number; vendorWaitDays: number; approvalQueueDays: number };
   generatedAt: string;
 }
+
+const RISK: Record<string, string> = { LOW: "b-ok", MODERATE: "b-wait", HIGH: "b-risk" };
+const SHA_SHOWN = 16;
 
 export default function PackagePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -33,135 +37,223 @@ export default function PackagePage({ params }: { params: Promise<{ id: string }
   const [p, setP] = useState<Pkg | null>(null);
   const [err, setErr] = useState("");
   useEffect(() => {
-    if (me) api<Pkg>(`/requests/${id}/package`).then(setP).catch((e) => setErr(e.message));
+    if (me) api<Pkg>(`/requests/${id}/package`).then(setP).catch((e: Error) => setErr(e.message));
   }, [me, id]);
-  if (err) return <main className="page"><div className="banner bad">{err}</div></main>;
-  if (!p) return <main className="page"><div className="empty">Loading…</div></main>;
+  if (err)
+    return (
+      <main className="page">
+        <Banner tone="bad">{err}</Banner>
+      </main>
+    );
+  if (!p)
+    return (
+      <main className="page narrow">
+        <div className="card">
+          <Skeleton rows={8} />
+        </div>
+      </main>
+    );
   const flagged = p.findings.filter((f) => f.outcome !== "ACCEPTABLE");
-  const riskCls = p.residualRisk === "LOW" ? "b-ok" : p.residualRisk === "MODERATE" ? "b-warn" : "b-bad";
 
   return (
-    <main className="page" style={{ maxWidth: 960 }}>
-      <div className="row noprint" style={{ justifyContent: "space-between", marginBottom: 16 }}>
-        <Link href={`/requests/${id}`} className="small">← Back To Request</Link>
-        <div className="row">
-          <a className="btn" href={`/api/requests/${id}/package?format=md`}>Download Markdown</a>
-          <button className="btn primary" onClick={() => window.print()}>Print Or Save PDF</button>
+    <main className="page narrow">
+      <div className="spread noprint" style={{ marginBottom: 20 }}>
+        <Link href={`/requests/${id}`} className="btn quiet">
+          <Icon name="back" />
+          Request
+        </Link>
+        <div className="btn-group">
+          <a className="btn" href={`/api/requests/${id}/package?format=md`}>
+            <Icon name="download" />
+            Markdown
+          </a>
+          <button className="btn primary" onClick={() => window.print()}>
+            <Icon name="print" />
+            Print Or PDF
+          </button>
         </div>
       </div>
-      <article className="card card-pad stack" style={{ gap: 22, padding: "32px 36px" }}>
-        <header className="stack" style={{ gap: 8 }}>
-          <div className="muted small mono">{p.reference} · Approval Package</div>
-          <div className="row" style={{ gap: 12 }}>
-            <h1>{p.intake.vendorName}</h1>
-            <TierBadge tier={p.tier} />
-            <span className={`badge ${riskCls}`}>{humanize(p.residualRisk)} Residual Risk</span>
+      <article className="doc-sheet">
+        <header className="stack">
+          <div className="spread">
+            <span className="mono muted">{p.reference} · Approval Package</span>
+            <SealMark />
           </div>
-          <p>
-            <strong>{humanize(p.decision.status)}</strong>
-            {p.decision.by && ` by ${p.decision.by}`}
-            {p.decision.at && ` on ${p.decision.at.slice(0, 10)}`}
-            {p.reassessBy && <> · reassess by <strong>{p.reassessBy}</strong></>}
-          </p>
+          <h1 style={{ fontSize: 44 }}>{p.intake.vendorName}</h1>
+          <div className="row" style={{ gap: 12 }}>
+            <TierMark tier={p.tier} />
+            <span className={`badge ${RISK[p.residualRisk] ?? "b-neutral"}`}>{humanize(p.residualRisk)} Residual Risk</span>
+          </div>
+          <div className="signature">
+            <Icon name={p.decision.status === "APPROVED" ? "check" : "clock"} size={20} />
+            <div>
+              <div className="strong">
+                {humanize(p.decision.status)}
+                {p.decision.by && ` by ${p.decision.by}`}
+                {p.decision.at && ` on ${date(p.decision.at)}`}
+              </div>
+              {p.reassessBy && <div className="muted small">Reassess by {date(p.reassessBy)}</div>}
+            </div>
+          </div>
         </header>
 
-        <Section title="Why We Need It">
-          <p>{p.intake.businessJustification}</p>
-          <p className="muted small">{p.intake.serviceDescription} · {usd(p.intake.annualSpendUsd)}/yr · requested by {p.requester}</p>
-        </Section>
+        <section>
+          <h2>Purpose</h2>
+          <p style={{ maxWidth: "70ch" }}>{p.intake.businessJustification}</p>
+          <p className="muted small">
+            {p.intake.serviceDescription} · {usd(p.intake.annualSpendUsd)}/yr · {p.requester}
+          </p>
+        </section>
 
-        <Section title="Data And Access">
-          <div className="grid-kpi" style={{ marginBottom: 0 }}>
+        <section>
+          <h2>Data And Access</h2>
+          <dl className="facts" style={{ margin: 0 }}>
             <Fact k="Data" v={p.intake.dataTypes.map(humanize).join(", ")} />
             <Fact k="Access" v={humanize(p.intake.access)} />
             <Fact k="Criticality" v={humanize(p.intake.criticality)} />
-            <Fact k="Contract" v={p.intake.usesVendorPaper ? "Vendor paper" : "Our paper"} />
-          </div>
-          <ul className="small" style={{ margin: "10px 0 0", paddingLeft: 18 }}>
-            {p.reasons.map((r) => <li key={r.rule + r.text}><span className="mono muted">{r.rule}</span> {r.text}</li>)}
+            <Fact k="Contract" v={p.intake.usesVendorPaper ? "Vendor Paper" : "Our Paper"} />
+          </dl>
+          <ul className="small" style={{ margin: 0, paddingLeft: 18, color: "var(--text-2)" }}>
+            {p.reasons.map((r) => (
+              <li key={r.rule + r.text}>{r.text}</li>
+            ))}
             {p.sampledForSecondReview && <li>Picked for random secondary review</li>}
           </ul>
-        </Section>
+        </section>
 
-        <Section title="Reviews">
+        <section>
+          <h2>Reviews</h2>
           <table>
-            <thead><tr><th>Review</th><th>Reviewer</th><th>Decision</th><th className="num">Minutes</th><th>Note</th></tr></thead>
+            <thead>
+              <tr>
+                <th>Review</th>
+                <th>Reviewer</th>
+                <th>Decision</th>
+                <th className="num">Minutes</th>
+              </tr>
+            </thead>
             <tbody>
               {p.reviews.map((r) => (
-                <tr key={r.type}><td>{humanize(r.type)}</td><td>{r.reviewer ?? "–"}</td><td>{r.decision ? humanize(r.decision) : "–"}</td><td className="num">{r.minutes ?? "–"}</td><td className="small">{r.note}</td></tr>
+                <tr key={r.type}>
+                  <td>
+                    <div className="strong">{humanize(r.type)}</div>
+                    {r.note && <div className="muted small">{r.note}</div>}
+                  </td>
+                  <td>{r.reviewer ?? "–"}</td>
+                  <td>{r.decision ? humanize(r.decision) : "–"}</td>
+                  <td className="num">{r.minutes ?? "–"}</td>
+                </tr>
               ))}
             </tbody>
           </table>
-        </Section>
+        </section>
 
-        <Section title={`Findings · ${flagged.length} Flagged Of ${p.findings.length}`}>
-          {flagged.length === 0 ? <p className="muted">Nothing flagged.</p> : (
+        <section>
+          <h2>
+            Findings <span className="muted small tnum">{flagged.length} Flagged Of {p.findings.length}</span>
+          </h2>
+          {flagged.length === 0 ? (
+            <p className="muted">Nothing flagged.</p>
+          ) : (
             <table>
-              <thead><tr><th>Finding</th><th>Outcome</th><th>Status</th><th>Resolution</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>Finding</th>
+                  <th>Outcome</th>
+                  <th>Resolution</th>
+                </tr>
+              </thead>
               <tbody>
                 {flagged.map((f) => (
                   <tr key={f.key}>
-                    <td><div style={{ fontWeight: 500 }}>{f.title}</div><div className="muted small">{humanize(f.category)} · {humanize(f.severity)}{f.source === "AI" ? " · AI" : ""}</div></td>
-                    <td><OutcomeBadge outcome={f.outcome} /></td>
-                    <td className="small">{humanize(f.status)}</td>
-                    <td className="small">{f.resolutionNote ?? <span className="muted">{f.rationale}</span>}</td>
+                    <td>
+                      <div className="strong">{f.title}</div>
+                      <div className="muted small">
+                        {humanize(f.category)} · {humanize(f.severity)}
+                        {f.source === "AI" ? " · AI" : ""}
+                      </div>
+                    </td>
+                    <td>
+                      <OutcomeBadge outcome={f.outcome} />
+                    </td>
+                    <td className="small">
+                      <div className="strong">{humanize(f.status)}</div>
+                      <span className={f.resolutionNote ? "" : "muted"}>{f.resolutionNote ?? f.rationale}</span>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
-        </Section>
+        </section>
 
         {p.exceptions.length > 0 && (
-          <Section title="Exceptions And Risk Acceptance">
+          <section>
+            <h2>Exceptions</h2>
             {p.exceptions.map((e) => (
-              <div key={e.title + e.expiresAt} className="small" style={{ marginBottom: 8 }}>
-                <strong>{e.title}</strong> · until {e.expiresAt.slice(0, 10)} · {e.approvedBy}
-                <div>{e.rationale}</div>
-                <div className="muted">Compensating controls: {e.compensatingControls}</div>
+              <div key={e.title + e.expiresAt} className="stack-sm small">
+                <div className="spread">
+                  <span className="strong">{e.title}</span>
+                  <span className="muted">
+                    Until {date(e.expiresAt)} · {e.approvedBy}
+                  </span>
+                </div>
+                <p>{e.rationale}</p>
+                <p className="muted">Controls: {e.compensatingControls}</p>
               </div>
             ))}
-          </Section>
+          </section>
         )}
 
-        <Section title="Evidence">
+        <section>
+          <h2>Evidence</h2>
           <table>
-            <thead><tr><th>Type</th><th>File</th><th>Version</th><th>SHA-256</th><th>Expires</th></tr></thead>
+            <thead>
+              <tr>
+                <th>Type</th>
+                <th>File</th>
+                <th>SHA-256</th>
+                <th className="num">Expires</th>
+              </tr>
+            </thead>
             <tbody>
               {p.evidence.map((e) => (
-                <tr key={e.sha256 + e.type}><td>{evidence(e.type)}</td><td className="small">{e.name}</td><td>v{e.version}</td><td className="mono small">{e.sha256.slice(0, 16)}…</td><td className="small">{e.expiresAt?.slice(0, 10) ?? "–"}</td></tr>
+                <tr key={e.sha256 + e.type}>
+                  <td>{evidence(e.type)}</td>
+                  <td className="small">
+                    {e.name} <span className="muted">v{e.version}</span>
+                  </td>
+                  <td className="mono small">{e.sha256.slice(0, SHA_SHOWN)}…</td>
+                  <td className="num small">{e.expiresAt ? date(e.expiresAt) : "–"}</td>
+                </tr>
               ))}
             </tbody>
           </table>
-        </Section>
+        </section>
 
-        <Section title="Cycle Time">
-          <p className="small">
-            {days(p.cycle.elapsedDays)} elapsed: {days(p.cycle.activeDays)} active review, {days(p.cycle.queueDays)} internal queue, {days(p.cycle.vendorWaitDays)} vendor wait, {days(p.cycle.approvalQueueDays)} final sign-off.
-          </p>
-        </Section>
+        <section>
+          <h2>Cycle Time</h2>
+          <dl className="facts" style={{ margin: 0 }}>
+            <Fact k="Elapsed" v={days(p.cycle.elapsedDays)} />
+            <Fact k="Active Review" v={days(p.cycle.activeDays)} />
+            <Fact k="Vendor Wait" v={days(p.cycle.vendorWaitDays)} />
+            <Fact k="Queue And Sign-Off" v={days(p.cycle.queueDays + p.cycle.approvalQueueDays)} />
+          </dl>
+        </section>
 
         <footer className="muted small">
-          Generated {new Date(p.generatedAt).toLocaleString()} · policy {p.policyVersion} · playbook {p.playbookVersion}. Machine findings are recommendations; every decision above was made by a named reviewer.
+          Generated {date(p.generatedAt)} · Policy {p.policyVersion} · Playbook {p.playbookVersion} · Machine findings are recommendations. Named reviewers made every decision.
         </footer>
       </article>
     </main>
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="stack" style={{ gap: 10 }}>
-      <h2>{title}</h2>
-      {children}
-    </section>
-  );
-}
 function Fact({ k, v }: { k: string; v: string }) {
   return (
     <div>
-      <div className="muted small">{k}</div>
-      <div style={{ fontWeight: 500 }}>{v}</div>
+      <dt>{k}</dt>
+      <dd>{v}</dd>
     </div>
   );
 }

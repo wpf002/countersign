@@ -220,3 +220,21 @@ describe("end-to-end standard request", () => {
     expect((await app.inject({ method: "POST", url: `/api/requests/${id}/exceptions`, payload: tooLong, headers: eve })).statusCode).toBe(400);
   });
 });
+
+describe("vendor registry", () => {
+  it("lists vendors with standing for reviewers and refuses requesters", async () => {
+    const requester = await login("dana@example.com");
+    expect((await app.inject({ method: "GET", url: "/api/vendors", headers: requester })).statusCode).toBe(403);
+
+    const name = `Registry Vendor ${Date.now()}`;
+    const created = await app.inject({ method: "POST", url: "/api/requests", payload: { ...intake, vendorName: name }, headers: requester });
+    expect(created.statusCode).toBe(201);
+
+    const reviewer = await login("priya@example.com");
+    const res = await app.inject({ method: "GET", url: "/api/vendors", headers: reviewer });
+    expect(res.statusCode).toBe(200);
+    const row = (res.json() as { name: string; standing: string; requestCount: number; reassessBy: string | null; latest: { reference: string } }[]).find((v) => v.name === name);
+    expect(row).toMatchObject({ standing: "IN_REVIEW", requestCount: 1, reassessBy: null });
+    expect(row?.latest.reference).toMatch(/^CS-\d{4}$/);
+  });
+});

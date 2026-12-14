@@ -9,3 +9,5 @@ coverage/
 .DS_Store
 apps/api/uploads/
 apps/api/src/generated/
+.claude/
+*.tsbuildinfo
