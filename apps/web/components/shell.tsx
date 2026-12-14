@@ -123,6 +123,17 @@ function Sidebar({ me, items, path, openPalette }: { me: Me | null | undefined; 
 
 interface PaletteItem { href: string; label: string; hint: string; group: "Pages" | "Requests" }
 
+function paletteItems(me: Me, rows: ListRow[], query: string): PaletteItem[] {
+  const pages: PaletteItem[] = [
+    { href: "/requests/new", label: "New Request", hint: "Create", group: "Pages" },
+    ...NAV.filter((n) => !n.reviewerOnly || isReviewer(me)).map((n) => ({ href: n.href, label: n.label, hint: "Go To", group: "Pages" as const })),
+  ];
+  const requests: PaletteItem[] = rows.map((r) => ({ href: `/requests/${r.id}`, label: r.vendor, hint: `${r.reference} · ${humanize(r.status)}`, group: "Requests" }));
+  const q = query.trim().toLowerCase();
+  const all = [...pages, ...requests];
+  return q ? all.filter((i) => `${i.label} ${i.hint}`.toLowerCase().includes(q)) : all;
+}
+
 function CommandPalette({ me, close }: { me: Me; close: () => void }) {
   const router = useRouter();
   const ref = useDialogFocus(close);
@@ -134,16 +145,7 @@ function CommandPalette({ me, close }: { me: Me; close: () => void }) {
     api<ListRow[]>("/requests").then(setRows).catch(() => setRows([]));
   }, []);
 
-  const results = useMemo(() => {
-    const pages: PaletteItem[] = [
-      { href: "/requests/new", label: "New Request", hint: "Create", group: "Pages" },
-      ...NAV.filter((n) => !n.reviewerOnly || isReviewer(me)).map((n) => ({ href: n.href, label: n.label, hint: "Go To", group: "Pages" as const })),
-    ];
-    const requests: PaletteItem[] = rows.map((r) => ({ href: `/requests/${r.id}`, label: r.vendor, hint: `${r.reference} · ${humanize(r.status)}`, group: "Requests" }));
-    const q = query.trim().toLowerCase();
-    const all = [...pages, ...requests];
-    return q ? all.filter((i) => `${i.label} ${i.hint}`.toLowerCase().includes(q)) : all;
-  }, [rows, query, me]);
+  const results = useMemo(() => paletteItems(me, rows, query), [rows, query, me]);
 
   const go = (item: PaletteItem | undefined) => {
     if (!item) return;
@@ -179,30 +181,36 @@ function CommandPalette({ me, close }: { me: Me; close: () => void }) {
             }
           }}
         />
-        <ul id="palette-list" role="listbox" aria-label="Results">
-          {results.length === 0 && <li className="group">No Matches</li>}
-          {results.map((item, i) => (
-            <li key={item.href} role="presentation">
-              {(i === 0 || results[i - 1]?.group !== item.group) && <div className="group">{item.group}</div>}
-              <a
-                id={`palette-${i}`}
-                role="option"
-                aria-selected={i === cursor}
-                href={item.href}
-                onMouseEnter={() => setCursor(i)}
-                onClick={(e) => {
-                  e.preventDefault();
-                  go(item);
-                }}
-              >
-                <Icon name={item.group === "Requests" ? "building" : "arrow"} />
-                {item.label}
-                <span className="hint">{item.hint}</span>
-              </a>
-            </li>
-          ))}
-        </ul>
+        <PaletteList results={results} cursor={cursor} setCursor={setCursor} go={go} />
       </div>
     </div>
+  );
+}
+
+function PaletteList({ results, cursor, setCursor, go }: { results: PaletteItem[]; cursor: number; setCursor: (i: number) => void; go: (item: PaletteItem) => void }) {
+  return (
+    <ul id="palette-list" role="listbox" aria-label="Results">
+      {results.length === 0 && <li className="group">No Matches</li>}
+      {results.map((item, i) => (
+        <li key={item.href} role="presentation">
+          {(i === 0 || results[i - 1]?.group !== item.group) && <div className="group">{item.group}</div>}
+          <a
+            id={`palette-${i}`}
+            role="option"
+            aria-selected={i === cursor}
+            href={item.href}
+            onMouseEnter={() => setCursor(i)}
+            onClick={(e) => {
+              e.preventDefault();
+              go(item);
+            }}
+          >
+            <Icon name={item.group === "Requests" ? "building" : "arrow"} />
+            {item.label}
+            <span className="hint">{item.hint}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -75,52 +75,56 @@ export default function Vendors() {
                 </tr>
               </thead>
               <tbody>
-                {shown.map((v) => {
-                  const [cls, label] = STANDING[v.standing];
-                  return (
-                    <tr key={v.id} className="rowlink">
-                      <td>
-                        <div className="vendor-cell">
-                          <Monogram name={v.name} />
-                          <div>
-                            <Link href={`/requests/${v.latest.id}`} className="cover name">
-                              {v.name}
-                            </Link>
-                            <div className="muted small">
-                              <span className="mono">{v.latest.reference}</span>
-                              {v.domain && ` · ${v.domain}`}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-                      <td>
-                        <TierMark tier={v.latest.tier} />
-                      </td>
-                      <td>
-                        <span className={`badge ${cls}`}>{label}</span>
-                      </td>
-                      <td className="num">
-                        {v.reassessBy ? (
-                          <>
-                            <div>{date(v.reassessBy)}</div>
-                            {v.daysUntilReassess != null && (
-                              <div className="muted small">{v.daysUntilReassess < 0 ? `${-v.daysUntilReassess}d late` : `${v.daysUntilReassess}d left`}</div>
-                            )}
-                          </>
-                        ) : (
-                          <span className="muted">–</span>
-                        )}
-                      </td>
-                      <td className="num">{v.nextEvidenceExpiry ? date(v.nextEvidenceExpiry) : <span className="muted">–</span>}</td>
-                      <td className="num">{v.requestCount}</td>
-                    </tr>
-                  );
-                })}
+                {shown.map((v) => (
+                  <VendorRowView key={v.id} vendor={v} />
+                ))}
               </tbody>
             </table>
           </div>
         )}
       </section>
     </main>
+  );
+}
+
+function VendorRowView({ vendor: v }: { vendor: VendorRow }) {
+  const [cls, label] = STANDING[v.standing];
+  return (
+    <tr className="rowlink">
+      <td>
+        <div className="vendor-cell">
+          <Monogram name={v.name} />
+          <div>
+            <Link href={`/requests/${v.latest.id}`} className="cover name">
+              {v.name}
+            </Link>
+            <div className="muted small">
+              <span className="mono">{v.latest.reference}</span>
+              {v.domain && ` · ${v.domain}`}
+            </div>
+          </div>
+        </div>
+      </td>
+      <td>
+        <TierMark tier={v.latest.tier} />
+      </td>
+      <td>
+        <span className={`badge ${cls}`}>{label}</span>
+      </td>
+      <td className="num">
+        {v.reassessBy ? (
+          <>
+            <div>{date(v.reassessBy)}</div>
+            {v.daysUntilReassess != null && (
+              <div className="muted small">{v.daysUntilReassess < 0 ? `${-v.daysUntilReassess}d late` : `${v.daysUntilReassess}d left`}</div>
+            )}
+          </>
+        ) : (
+          <span className="muted">–</span>
+        )}
+      </td>
+      <td className="num">{v.nextEvidenceExpiry ? date(v.nextEvidenceExpiry) : <span className="muted">–</span>}</td>
+      <td className="num">{v.requestCount}</td>
+    </tr>
   );
 }

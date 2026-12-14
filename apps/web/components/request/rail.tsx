@@ -104,25 +104,8 @@ export function Cycle({ r }: { r: RequestDetail }) {
 const UPLOAD_TYPES = ["MSA", "DPA", "SOC2", "ISO27001", "PENTEST", "INSURANCE", "BCP", "OTHER"];
 
 export function Evidence({ r, me, open, act }: Omit<PanelProps, "setModal">) {
-  const [type, setType] = useState(r.missingEvidence.find((t) => t !== "QUESTIONNAIRE") ?? "MSA");
-  const [expires, setExpires] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [busy, setBusy] = useState(false);
   const docs = r.documents.filter((d) => d.current);
   const received = r.requiredEvidence.length - r.missingEvidence.length;
-
-  const upload = async () => {
-    if (!file) return;
-    setBusy(true);
-    const fd = new FormData();
-    fd.append("type", type);
-    if (expires) fd.append("expiresAt", expires);
-    fd.append("file", file);
-    await act(() => api(`/requests/${r.id}/documents`, { method: "POST", body: fd }), `${evidence(type)} uploaded and analyzed`);
-    setFile(null);
-    setBusy(false);
-  };
-
   return (
     <section className="card">
       <div className="card-head">
@@ -132,24 +115,7 @@ export function Evidence({ r, me, open, act }: Omit<PanelProps, "setModal">) {
         </span>
       </div>
       <div className="card-pad stack" style={{ gap: 12 }}>
-        {r.requiredEvidence.length > 0 && (
-          <ul className="checklist" style={{ padding: 0 }}>
-            {r.requiredEvidence.map((t) => {
-              const have = !r.missingEvidence.includes(t);
-              return (
-                <li key={t}>
-                  <span className={have ? "yes" : "pending"}>
-                    <Icon name={have ? "check" : "clock"} size={14} />
-                  </span>
-                  <span>
-                    {t === "SOC2" ? "SOC 2 Or ISO 27001" : evidence(t)}
-                    {t === "QUESTIONNAIRE" && r.answers.length > 0 && <span className="muted"> · {r.answers.length} answers</span>}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        {r.requiredEvidence.length > 0 && <EvidenceChecklist r={r} />}
         {docs.length > 0 && (
           <div>
             {docs.map((d) => (
@@ -167,33 +133,75 @@ export function Evidence({ r, me, open, act }: Omit<PanelProps, "setModal">) {
             ))}
           </div>
         )}
-        {open && (isReviewer(me) || me.role === "REQUESTER") && (
-          <>
-            <div className="divider" />
-            <div className="form-grid">
-              <div className="field">
-                <label htmlFor="ev-type">Type</label>
-                <select id="ev-type" value={type} onChange={(e) => setType(e.target.value)}>
-                  {UPLOAD_TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {evidence(t)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="ev-exp">Valid Until</label>
-                <input id="ev-exp" type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
-              </div>
-            </div>
-            <Dropzone file={file} onFile={setFile} />
-            <button className="btn primary" disabled={!file || busy} onClick={upload} aria-busy={busy}>
-              {busy ? "Analyzing…" : "Upload And Analyze"}
-            </button>
-          </>
-        )}
+        {open && (isReviewer(me) || me.role === "REQUESTER") && <EvidenceUpload r={r} act={act} />}
       </div>
     </section>
+  );
+}
+
+function EvidenceChecklist({ r }: { r: PanelProps["r"] }) {
+  return (
+    <ul className="checklist" style={{ padding: 0 }}>
+      {r.requiredEvidence.map((t) => {
+        const have = !r.missingEvidence.includes(t);
+        return (
+          <li key={t}>
+            <span className={have ? "yes" : "pending"}>
+              <Icon name={have ? "check" : "clock"} size={14} />
+            </span>
+            <span>
+              {t === "SOC2" ? "SOC 2 Or ISO 27001" : evidence(t)}
+              {t === "QUESTIONNAIRE" && r.answers.length > 0 && <span className="muted"> · {r.answers.length} answers</span>}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function EvidenceUpload({ r, act }: Pick<PanelProps, "r" | "act">) {
+  const [type, setType] = useState(r.missingEvidence.find((t) => t !== "QUESTIONNAIRE") ?? "MSA");
+  const [expires, setExpires] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const upload = async () => {
+    if (!file) return;
+    setBusy(true);
+    const fd = new FormData();
+    fd.append("type", type);
+    if (expires) fd.append("expiresAt", expires);
+    fd.append("file", file);
+    await act(() => api(`/requests/${r.id}/documents`, { method: "POST", body: fd }), `${evidence(type)} uploaded and analyzed`);
+    setFile(null);
+    setBusy(false);
+  };
+
+  return (
+    <>
+      <div className="divider" />
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor="ev-type">Type</label>
+          <select id="ev-type" value={type} onChange={(e) => setType(e.target.value)}>
+            {UPLOAD_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {evidence(t)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="ev-exp">Valid Until</label>
+          <input id="ev-exp" type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
+        </div>
+      </div>
+      <Dropzone file={file} onFile={setFile} />
+      <button className="btn primary" disabled={!file || busy} onClick={upload} aria-busy={busy}>
+        {busy ? "Analyzing…" : "Upload And Analyze"}
+      </button>
+    </>
   );
 }
 

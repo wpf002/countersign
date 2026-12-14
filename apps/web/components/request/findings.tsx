@@ -75,10 +75,7 @@ export function Findings({ r, me, open, act, setModal, focusId, showInDocument }
 function FindingRow({ f, r, me, open, act, setModal, focused, showInDocument }: PanelProps & { f: Finding; focused: boolean; showInDocument: (id: string) => void }) {
   const ref = useRef<HTMLElement>(null);
   const outcome = effectiveOutcome(f);
-  const can = open && canActOnFinding(me, f.category);
   const closed = f.status !== "OPEN";
-  const close = () => setModal(null);
-  const post = (body: object, ok: string) => act(() => api(`/findings/${f.id}`, { method: "POST", json: body }), ok);
 
   useEffect(() => {
     if (focused) ref.current?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -126,50 +123,61 @@ function FindingRow({ f, r, me, open, act, setModal, focused, showInDocument }: 
             <span className="strong">{f.resolvedBy}</span> · {f.resolutionNote}
           </p>
         )}
-        <div className="btn-group">
-          {f.citation && f.documentId && (
-            <button className="btn sm quiet" onClick={() => showInDocument(f.id)}>
-              <Icon name="file" />
-              Show In Document
-            </button>
-          )}
-          {can && !closed && (
-            <>
-              <button
-                className="btn sm"
-                onClick={() =>
-                  outcome === "ESCALATE"
-                    ? setModal(<NoteModal title="Accept As-Is" label="Why Is This OK Here" placeholder="e.g. Low-volume pilot, no production data" close={close} onDone={(note) => post({ action: "ACCEPT", note }, "Accepted")} />)
-                    : post({ action: "ACCEPT" }, "Accepted")
-                }
-              >
-                <Icon name="check" />
-                Accept
-              </button>
-              <button className="btn sm" onClick={() => setModal(<NoteModal title="Mark Resolved" label="How It Was Fixed" placeholder="e.g. Vendor agreed to a 12-month cap" close={close} onDone={(note) => post({ action: "RESOLVE", note }, "Resolved")} />)}>
-                Resolved
-              </button>
-              <button className="btn sm" onClick={() => setModal(<Reclassify f={f} close={close} onDone={(b) => post({ action: "RECLASSIFY", ...b }, "Reclassified. Logged for the eval.")} />)}>
-                Disagree
-              </button>
-              {outcome === "ESCALATE" && (
-                <button
-                  className="btn sm"
-                  onClick={() => setModal(<ExceptionForm f={f} close={close} onDone={(b) => act(() => api(`/requests/${r.id}/exceptions`, { method: "POST", json: { ...b, findingId: f.id } }), "Exception granted")} />)}
-                >
-                  Grant Exception
-                </button>
-              )}
-            </>
-          )}
-          {can && closed && f.resolvedBy !== "system" && (
-            <button className="btn sm quiet" onClick={() => post({ action: "REOPEN" }, "Reopened")}>
-              Reopen
-            </button>
-          )}
-        </div>
+        <FindingActions f={f} r={r} me={me} open={open} act={act} setModal={setModal} showInDocument={showInDocument} />
       </div>
     </article>
+  );
+}
+
+function FindingActions({ f, r, me, open, act, setModal, showInDocument }: PanelProps & { f: Finding; showInDocument: (id: string) => void }) {
+  const outcome = effectiveOutcome(f);
+  const can = open && canActOnFinding(me, f.category);
+  const closed = f.status !== "OPEN";
+  const close = () => setModal(null);
+  const post = (body: object, ok: string) => act(() => api(`/findings/${f.id}`, { method: "POST", json: body }), ok);
+  return (
+      <div className="btn-group">
+        {f.citation && f.documentId && (
+          <button className="btn sm quiet" onClick={() => showInDocument(f.id)}>
+            <Icon name="file" />
+            Show In Document
+          </button>
+        )}
+        {can && !closed && (
+          <>
+            <button
+              className="btn sm"
+              onClick={() =>
+                outcome === "ESCALATE"
+                  ? setModal(<NoteModal title="Accept As-Is" label="Why Is This OK Here" placeholder="e.g. Low-volume pilot, no production data" close={close} onDone={(note) => post({ action: "ACCEPT", note }, "Accepted")} />)
+                  : post({ action: "ACCEPT" }, "Accepted")
+              }
+            >
+              <Icon name="check" />
+              Accept
+            </button>
+            <button className="btn sm" onClick={() => setModal(<NoteModal title="Mark Resolved" label="How It Was Fixed" placeholder="e.g. Vendor agreed to a 12-month cap" close={close} onDone={(note) => post({ action: "RESOLVE", note }, "Resolved")} />)}>
+              Resolved
+            </button>
+            <button className="btn sm" onClick={() => setModal(<Reclassify f={f} close={close} onDone={(b) => post({ action: "RECLASSIFY", ...b }, "Reclassified. Logged for the eval.")} />)}>
+              Disagree
+            </button>
+            {outcome === "ESCALATE" && (
+              <button
+                className="btn sm"
+                onClick={() => setModal(<ExceptionForm f={f} close={close} onDone={(b) => act(() => api(`/requests/${r.id}/exceptions`, { method: "POST", json: { ...b, findingId: f.id } }), "Exception granted")} />)}
+              >
+                Grant Exception
+              </button>
+            )}
+          </>
+        )}
+        {can && closed && f.resolvedBy !== "system" && (
+          <button className="btn sm quiet" onClick={() => post({ action: "REOPEN" }, "Reopened")}>
+            Reopen
+          </button>
+        )}
+      </div>
   );
 }
 
