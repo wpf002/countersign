@@ -5,9 +5,8 @@ import { useEffect, useState } from "react";
 import { api, days, pct } from "@/lib/api";
 import type { ListRow } from "@/lib/types";
 import { Icon } from "@/components/icons";
-import { Empty, Lanes, Monogram, Skeleton, StatusBadge, TierMark } from "@/components/primitives";
+import { Empty, Lanes, Monogram, Skeleton, StatusBadge, TierMark, useUrlParam } from "@/components/primitives";
 import { isReviewer, useRequireLogin } from "@/components/session";
-import { useUrlParam } from "@/components/use-url-param";
 
 interface Metrics {
   comparison: { tier: string; baseline: { medianDays: number | null }; live: { medianDays: number | null; n: number }; elapsedReduction: number | null }[];

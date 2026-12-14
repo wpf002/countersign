@@ -6,10 +6,9 @@ import { useEffect, useState } from "react";
 import { api, date } from "@/lib/api";
 import type { Me, VendorRow, VendorStanding } from "@/lib/types";
 import { Icon } from "@/components/icons";
-import { Empty, Monogram, Skeleton, TierMark, useToast } from "@/components/primitives";
+import { Empty, Monogram, Skeleton, TierMark, useToast, useUrlParam } from "@/components/primitives";
 import { RiskLabel } from "@/components/request/rail";
 import { useRequireLogin } from "@/components/session";
-import { useUrlParam } from "@/components/use-url-param";
 
 const STANDING: Record<VendorStanding, [string, string]> = {
   CURRENT: ["b-ok", "Current"],
