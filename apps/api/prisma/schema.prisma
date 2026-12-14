@@ -1,0 +1,330 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  REQUESTER
+  PROCUREMENT
+  LEGAL
+  SECURITY
+  PRIVACY
+  FINANCE
+  EXECUTIVE
+  ADMIN
+}
+
+enum Tier {
+  FAST_LANE
+  STANDARD
+  ELEVATED
+}
+
+enum RequestStatus {
+  IN_REVIEW
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum ReviewType {
+  PROCUREMENT
+  LEGAL
+  SECURITY
+  PRIVACY
+  FINANCE
+  EXECUTIVE
+}
+
+enum TaskStatus {
+  QUEUED
+  ACTIVE
+  WAITING_VENDOR
+  DONE
+}
+
+enum TaskDecision {
+  APPROVED
+  APPROVED_WITH_CONDITIONS
+  REJECTED
+}
+
+enum EvidenceType {
+  MSA
+  DPA
+  SOC2
+  ISO27001
+  QUESTIONNAIRE
+  PENTEST
+  INSURANCE
+  BCP
+  OTHER
+}
+
+enum Outcome {
+  ACCEPTABLE
+  FALLBACK
+  ESCALATE
+}
+
+enum Severity {
+  INFO
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum FindingStatus {
+  OPEN
+  ACCEPTED
+  OVERRIDDEN
+  RESOLVED
+  EXCEPTION
+}
+
+enum FindingSource {
+  RULE
+  AI
+  HUMAN
+}
+
+enum Answer {
+  YES
+  NO
+  PARTIAL
+  NA
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String
+  role      Role
+  createdAt DateTime @default(now())
+
+  requests  VendorRequest[] @relation("requester")
+  tasks     ReviewTask[]
+}
+
+model Vendor {
+  id        String          @id @default(cuid())
+  name      String
+  domain    String?
+  createdAt DateTime        @default(now())
+  requests  VendorRequest[]
+
+  @@unique([name])
+}
+
+model VendorRequest {
+  id               String        @id @default(cuid())
+  number           Int           @unique @default(autoincrement())
+  vendorId         String
+  vendor           Vendor        @relation(fields: [vendorId], references: [id])
+  requesterId      String
+  requester        User          @relation("requester", fields: [requesterId], references: [id])
+  intake           Json
+  tier             Tier
+  policyVersion    String
+  reasons          Json
+  requiredEvidence EvidenceType[]
+  reassessMonths   Int
+  sampled          Boolean       @default(false)
+  status           RequestStatus @default(IN_REVIEW)
+  submittedAt      DateTime      @default(now())
+  closedAt         DateTime?
+  decidedById      String?
+  decisionNote     String?
+
+  tasks        ReviewTask[]
+  events       TaskEvent[]
+  documents    Document[]
+  findings     Finding[]
+  answers      QuestionnaireAnswer[]
+  invites      VendorInvite[]
+  infoRequests InfoRequest[]
+  exceptions   RiskException[]
+  audit        AuditLog[]
+
+  @@index([status])
+  @@index([requesterId])
+}
+
+model ReviewTask {
+  id             String        @id @default(cuid())
+  requestId      String
+  request        VendorRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  type           ReviewType
+  depth          String
+  status         TaskStatus    @default(QUEUED)
+  decision       TaskDecision?
+  note           String?
+  reviewerId     String?
+  reviewer       User?         @relation(fields: [reviewerId], references: [id])
+  minutes        Int?
+  slaDueAt       DateTime
+  lastReminderAt DateTime?
+  startedAt      DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime      @default(now())
+  events         TaskEvent[]
+
+  @@unique([requestId, type])
+  @@index([type, status])
+}
+
+model TaskEvent {
+  id        String        @id @default(cuid())
+  taskId    String
+  task      ReviewTask    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  requestId String
+  request   VendorRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  status    TaskStatus
+  at        DateTime      @default(now())
+  actor     String?
+
+  @@index([requestId, at])
+}
+
+model Document {
+  id          String        @id @default(cuid())
+  requestId   String
+  request     VendorRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  type        EvidenceType
+  name        String
+  mimeType    String
+  size        Int
+  sha256      String
+  version     Int
+  bytes       Bytes
+  text        String
+  expiresAt   DateTime?
+  uploadedBy  String
+  fromVendor  Boolean       @default(false)
+  current     Boolean       @default(true)
+  createdAt   DateTime      @default(now())
+  findings    Finding[]
+
+  @@index([requestId, type])
+}
+
+model Finding {
+  id              String         @id @default(cuid())
+  requestId       String
+  request         VendorRequest  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  documentId      String?
+  document        Document?      @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  key             String
+  category        String
+  title           String
+  outcome         Outcome
+  severity        Severity
+  rationale       String
+  citation        Json?
+  suggestion      String?
+  source          FindingSource
+  confidence      Float
+  status          FindingStatus  @default(OPEN)
+  reviewerOutcome Outcome?
+  resolutionNote  String?
+  resolvedBy      String?
+  resolvedAt      DateTime?
+  supersededAt    DateTime?
+  createdAt       DateTime       @default(now())
+  exceptions      RiskException[]
+
+  @@index([requestId, category])
+}
+
+model QuestionnaireAnswer {
+  id        String        @id @default(cuid())
+  requestId String
+  request   VendorRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  controlId String
+  answer    Answer
+  comment   String?
+  updatedAt DateTime      @updatedAt
+
+  @@unique([requestId, controlId])
+}
+
+model VendorInvite {
+  id         String        @id @default(cuid())
+  requestId  String
+  request    VendorRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  tokenHash  String        @unique
+  email      String
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  lastUsedAt DateTime?
+  createdAt  DateTime      @default(now())
+}
+
+model InfoRequest {
+  id          String        @id @default(cuid())
+  requestId   String
+  request     VendorRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  taskType    ReviewType
+  message     String
+  response    String?
+  askedBy     String
+  createdAt   DateTime      @default(now())
+  respondedAt DateTime?
+}
+
+model RiskException {
+  id                   String        @id @default(cuid())
+  requestId            String
+  request              VendorRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  findingId            String?
+  finding              Finding?      @relation(fields: [findingId], references: [id], onDelete: SetNull)
+  title                String
+  rationale            String
+  compensatingControls String
+  expiresAt            DateTime
+  approvedBy           String
+  createdAt            DateTime      @default(now())
+}
+
+model AuditLog {
+  id        String         @id @default(cuid())
+  requestId String?
+  request   VendorRequest? @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  actor     String
+  action    String
+  detail    Json?
+  at        DateTime       @default(now())
+
+  @@index([requestId, at])
+}
+
+model Outbox {
+  id        String    @id @default(cuid())
+  channel   String
+  to        String
+  subject   String
+  body      String
+  payload   Json?
+  createdAt DateTime  @default(now())
+  sentAt    DateTime?
+  error     String?
+}
+
+model BaselineCase {
+  id                  String   @id @default(cuid())
+  reference           String   @unique
+  vendorName          String
+  tier                Tier
+  submittedAt         DateTime
+  closedAt            DateTime
+  vendorWaitDays      Float?
+  reviewerMinutes     Int?
+  clarificationRounds Int?
+  source              String
+}

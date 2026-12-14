@@ -1,0 +1,64 @@
+{
+  "_note": "Synthetic gold set for the demo. In the pilot, replace with labels from the design partner's lawyers (20-30 contracts).",
+  "documents": {
+    "msa-balanced": {
+      "LIABILITY_CAP": "ACCEPTABLE",
+      "INDEMNITY": "ACCEPTABLE",
+      "DATA_PROTECTION": "ACCEPTABLE",
+      "SECURITY_OBLIGATIONS": "ACCEPTABLE",
+      "BREACH_NOTIFICATION": "ACCEPTABLE",
+      "TERMINATION_CONVENIENCE": "ACCEPTABLE",
+      "AUTO_RENEWAL": "ACCEPTABLE",
+      "GOVERNING_LAW": "ACCEPTABLE",
+      "CONFIDENTIALITY": "ACCEPTABLE",
+      "DATA_USE": "ACCEPTABLE",
+      "UNILATERAL_AMENDMENT": "ACCEPTABLE",
+      "SUBPROCESSORS": "ACCEPTABLE",
+      "INSURANCE": "ACCEPTABLE",
+      "SERVICE_LEVELS": "ACCEPTABLE",
+      "PRICE_INCREASE": "ACCEPTABLE",
+      "AUDIT_RIGHTS": "ACCEPTABLE"
+    },
+    "msa-vendor-paper": {
+      "LIABILITY_CAP": "ESCALATE",
+      "INDEMNITY": "ESCALATE",
+      "DATA_PROTECTION": "ESCALATE",
+      "SECURITY_OBLIGATIONS": "FALLBACK",
+      "BREACH_NOTIFICATION": "ESCALATE",
+      "TERMINATION_CONVENIENCE": "FALLBACK",
+      "AUTO_RENEWAL": "ESCALATE",
+      "GOVERNING_LAW": "ESCALATE",
+      "CONFIDENTIALITY": "FALLBACK",
+      "DATA_USE": "ESCALATE",
+      "UNILATERAL_AMENDMENT": "ESCALATE",
+      "SUBPROCESSORS": "ESCALATE",
+      "INSURANCE": "FALLBACK",
+      "SERVICE_LEVELS": "FALLBACK",
+      "PRICE_INCREASE": "ESCALATE",
+      "AUDIT_RIGHTS": "FALLBACK"
+    },
+    "msa-middle": {
+      "LIABILITY_CAP": "FALLBACK",
+      "INDEMNITY": "FALLBACK",
+      "DATA_PROTECTION": "ACCEPTABLE",
+      "SECURITY_OBLIGATIONS": "ACCEPTABLE",
+      "BREACH_NOTIFICATION": "FALLBACK",
+      "TERMINATION_CONVENIENCE": "FALLBACK",
+      "AUTO_RENEWAL": "FALLBACK",
+      "GOVERNING_LAW": "FALLBACK",
+      "CONFIDENTIALITY": "ACCEPTABLE",
+      "DATA_USE": "FALLBACK",
+      "UNILATERAL_AMENDMENT": "ACCEPTABLE",
+      "SUBPROCESSORS": "FALLBACK",
+      "INSURANCE": "FALLBACK",
+      "SERVICE_LEVELS": "FALLBACK",
+      "PRICE_INCREASE": "FALLBACK",
+      "AUDIT_RIGHTS": "FALLBACK"
+    }
+  },
+  "contexts": {
+    "msa-balanced": { "tier": "STANDARD", "personalData": true },
+    "msa-vendor-paper": { "tier": "STANDARD", "personalData": true },
+    "msa-middle": { "tier": "STANDARD", "personalData": true }
+  }
+}

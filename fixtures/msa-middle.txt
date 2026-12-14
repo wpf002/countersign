@@ -1,0 +1,35 @@
+MASTER SUBSCRIPTION AGREEMENT
+
+Between Brightline HR Software, Inc. ("Vendor") and Customer.
+
+1. Term and Renewal
+The initial term is one year. Thereafter, this Agreement shall automatically renew for successive one-year terms unless either party provides notice of non-renewal at least sixty (60) days prior to the end of the current term.
+
+2. Fees
+Vendor may increase fees upon renewal by up to seven percent (7%) per year.
+
+3. Service Availability
+Vendor will use commercially reasonable efforts to make the Service available 99.5% of the time each month.
+
+4. Data
+Customer owns all right, title and interest in Customer Data. Vendor may use aggregated and de-identified Customer Data to improve its products and services.
+Vendor maintains a list of subprocessors on its website.
+Vendor shall comply with all applicable data protection laws in processing personal data on behalf of Customer.
+
+5. Security
+Vendor will maintain industry-standard security measures designed to protect Customer Data. Vendor will notify Customer of any security breach affecting Customer Data without undue delay.
+
+6. Confidentiality
+Each party agrees to hold the other's Confidential Information in confidence for three (3) years following termination.
+
+7. Indemnification
+Vendor shall defend and indemnify Customer against third-party claims arising from Vendor's gross negligence or willful misconduct.
+
+8. Limitation of Liability
+Each party's aggregate liability shall not exceed the amounts paid by Customer in the twelve (12) months before the claim.
+
+9. Insurance
+Vendor shall carry cyber liability insurance with limits of no less than $2,000,000 per occurrence.
+
+10. Governing Law
+This Agreement is governed by the laws of the State of California.

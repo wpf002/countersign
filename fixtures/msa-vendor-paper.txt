@@ -1,0 +1,34 @@
+SUBSCRIPTION TERMS OF SERVICE
+
+These Subscription Terms ("Terms") govern Client's use of the platform provided by Lumora Cloud Ltd ("Lumora" or "Provider").
+
+1. Subscription
+The Subscription will automatically renew for successive twelve (12) month periods unless either party gives written notice of non-renewal at least one hundred twenty (120) days before the end of the then-current period.
+
+2. Fees
+Provider may increase the fees at each renewal to its then-current list prices.
+
+3. Changes to These Terms
+Provider reserves the right to modify these Terms at any time by posting the revised Terms on its website, and continued use of the platform constitutes acceptance.
+
+4. Client Data
+Client grants Provider a worldwide, royalty-free license to use Client Data for any purpose, including to train and improve Provider's machine learning models.
+Provider may engage subprocessors at its sole discretion and without notice to Client.
+
+5. Security
+Provider will use commercially reasonable efforts to protect Client Data. In the event of a security incident, Provider will notify Client within thirty (30) days.
+
+6. Confidential Information
+Each party will keep the other party's confidential information confidential for a period of one (1) year after disclosure.
+
+7. Indemnity
+Client shall defend, indemnify and hold harmless Provider from any claims arising out of Client's use of the platform or Client Data.
+
+8. Limitation of Liability
+In no event shall Provider's total liability exceed the fees paid by Client in the three (3) months preceding the event giving rise to the claim.
+
+9. Availability
+Provider targets 99.0% availability of the platform, measured quarterly.
+
+10. Governing Law
+These Terms are governed by the laws of England and Wales, and the courts of London shall have exclusive jurisdiction.

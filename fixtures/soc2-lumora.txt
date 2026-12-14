@@ -1,0 +1,9 @@
+Lumora Cloud Ltd
+SOC 2 Type I Report
+
+Report on the description of Lumora's system and the suitability of the design of controls as of March 31, 2025.
+
+Basis for Qualified Opinion
+We noted that multi-factor authentication was not enforced for administrator access to the production environment. Accordingly, the control was not suitably designed. Except for the effects of the matter described above, the description presents the system fairly.
+
+Lumora uses Google Cloud Platform as a subservice organization under the carve-out method.

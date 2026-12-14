@@ -1,0 +1,25 @@
+INDEPENDENT SERVICE AUDITOR'S REPORT
+
+Northwind Analytics, Inc.
+SOC 2 Type II Report on Controls Relevant to Security, Availability and Confidentiality
+
+Scope
+We have examined Northwind Analytics' description of its analytics platform system for the period January 1, 2026 to September 30, 2026 and the suitability of the design and operating effectiveness of controls.
+
+Northwind uses Amazon Web Services as a subservice organization for hosting. The description excludes the controls of the subservice organization, which are presented using the carve-out method.
+
+Complementary User Entity Controls
+The service organization's controls were designed with the assumption that certain complementary user entity controls would be implemented by user entities, including managing their own user provisioning.
+
+Opinion
+In our opinion, in all material respects, the controls were suitably designed and operated effectively throughout the period.
+
+Tests of Controls
+
+CC6.1 Multi-factor authentication is enforced for all administrative access to production systems. No exceptions noted.
+
+CC6.2 User access reviews are performed quarterly. Exception noted: for one of four quarters sampled, the access review for the production database was completed 23 days late.
+
+CC7.1 Vulnerability scans are performed weekly and critical findings are patched within 30 days. No exceptions noted.
+
+CC7.3 The incident response plan is tested annually. No exceptions noted.

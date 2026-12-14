@@ -1,0 +1,40 @@
+MASTER SERVICES AGREEMENT
+
+This Master Services Agreement ("Agreement") is entered into between Northwind Analytics, Inc. ("Provider") and the customer identified in the Order Form ("Customer").
+
+1. Services
+Provider will provide the subscription services described in each Order Form (the "Services"). Provider shall make the Services available 99.95% of the time in each calendar month, excluding scheduled maintenance, and shall issue service credits as described in Exhibit B.
+
+2. Fees and Payment
+Customer shall pay the fees set out in the Order Form within thirty (30) days of invoice. Upon renewal, Provider may increase fees by no more than the lesser of five percent (5%) or CPI.
+
+3. Term and Termination
+3.1 Term. The initial term is twelve (12) months. This Agreement does not renew automatically; renewal requires a new Order Form signed by both parties.
+3.2 Termination for Convenience. Customer may terminate this Agreement for convenience on thirty (30) days written notice.
+3.3 Effect. Upon termination, Provider shall delete Customer Data within thirty (30) days.
+
+4. Customer Data
+Customer retains all right, title and interest in and to Customer Data. Provider shall use Customer Data solely to provide the Services and shall not use Customer Data to train any machine learning model.
+
+5. Data Protection
+The parties shall comply with the Data Processing Addendum attached as Exhibit C, which is incorporated into this Agreement and governs Provider's processing of personal data under applicable data protection laws, including the GDPR and CCPA.
+Provider shall give Customer at least thirty (30) days notice before engaging any new Subprocessor, and Customer may object on reasonable data protection grounds.
+
+6. Security
+Provider shall maintain administrative, physical and technical safeguards consistent with ISO/IEC 27001 and shall provide its current SOC 2 Type II report annually. Provider shall notify Customer in writing within forty-eight (48) hours after becoming aware of a Security Incident affecting Customer Data.
+Upon thirty (30) days notice and no more than once annually, Customer may audit Provider's records and controls relating to its security obligations.
+
+7. Confidentiality
+Each party shall protect the other party's Confidential Information with at least reasonable care. These obligations survive for five (5) years after termination, and for trade secrets for as long as they remain trade secrets.
+
+8. Indemnification
+Provider shall defend, indemnify and hold harmless Customer from any third-party claim alleging that the Services infringe or misappropriate any intellectual property right of a third party.
+
+9. Limitation of Liability
+Each party's aggregate liability arising out of this Agreement shall not exceed the fees paid or payable in the twelve (12) months preceding the claim. This cap shall not apply to breaches of Section 6 (Security) or Section 7 (Confidentiality), which are subject to a separate cap of three times (3x) such fees.
+
+10. Insurance
+Provider shall maintain commercial general liability insurance and cyber liability and technology errors and omissions insurance of at least $5,000,000 per claim.
+
+11. General
+This Agreement is governed by the laws of the State of Texas, without regard to its conflict of laws principles. This Agreement may be amended only by a written instrument signed by authorized representatives of both parties.
