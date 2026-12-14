@@ -2,7 +2,11 @@ import { buildApp } from "./app.js";
 import { createDb } from "./db.js";
 import { loadEnv } from "./env.js";
 import { anthropicComplete } from "./lib/anthropic.js";
+import { deliverPending, transportsFromEnv } from "./lib/delivery.js";
 import { slaSweep } from "./service.js";
+
+const DELIVERY_INTERVAL_MS = 15_000;
+const SWEEP_INTERVAL_MS = 10 * 60_000;
 
 const env = loadEnv();
 const db = createDb(env.DATABASE_URL);
@@ -11,10 +15,16 @@ const { app, ctx } = await buildApp({ db, env, complete, logger: true });
 
 const sweep = setInterval(() => {
   slaSweep(ctx).catch((e) => app.log.error(e, "SLA sweep failed"));
-}, 10 * 60_000);
+}, SWEEP_INTERVAL_MS);
+
+const transports = transportsFromEnv(env);
+const delivery = setInterval(() => {
+  deliverPending(db, transports).catch((e) => app.log.error(e, "Outbox delivery failed"));
+}, DELIVERY_INTERVAL_MS);
 
 const shutdown = async () => {
   clearInterval(sweep);
+  clearInterval(delivery);
   await app.close();
   await db.$disconnect();
   process.exit(0);
@@ -24,3 +34,4 @@ process.on("SIGTERM", shutdown);
 
 await app.listen({ port: env.API_PORT, host: "0.0.0.0" });
 app.log.info(`AI review ${complete ? "on" : "off (set ANTHROPIC_API_KEY to enable)"}`);
+app.log.info(`Delivery: ${Object.keys(transports).join(", ") || "none configured, messages stay in the Outbox"}`);

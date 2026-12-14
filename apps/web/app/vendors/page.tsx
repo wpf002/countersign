@@ -79,7 +79,7 @@ export default function Vendors() {
           </Empty>
         ) : (
           <div className="table-wrap">
-            <table>
+            <table className="cards">
               <thead>
                 <tr>
                   <th>Vendor</th>
@@ -126,7 +126,7 @@ function VendorRowView({ vendor: v, me }: { vendor: VendorRow; me: Me }) {
   };
   return (
     <tr className="rowlink">
-      <td>
+      <td data-label="Vendor">
         <div className="vendor-cell">
           <Monogram name={v.name} />
           <div>
@@ -140,16 +140,16 @@ function VendorRowView({ vendor: v, me }: { vendor: VendorRow; me: Me }) {
           </div>
         </div>
       </td>
-      <td>
+      <td data-label="Tier">
         <TierMark tier={v.latest.tier} />
       </td>
-      <td>
+      <td data-label="Standing">
         <span className={`badge ${cls}`}>{label}</span>
       </td>
-      <td>
+      <td data-label="Risk">
         <RiskLabel risk={v.residualRisk} />
       </td>
-      <td className="num">
+      <td data-label="Reassess By" className="num">
         {v.reassessBy ? (
           <>
             <div>{date(v.reassessBy)}</div>
@@ -161,8 +161,8 @@ function VendorRowView({ vendor: v, me }: { vendor: VendorRow; me: Me }) {
           <span className="muted">–</span>
         )}
       </td>
-      <td className="num">{v.nextEvidenceExpiry ? date(v.nextEvidenceExpiry) : <span className="muted">–</span>}</td>
-      <td className="num">{v.requestCount}</td>
+      <td data-label="Next Evidence Expiry" className="num">{v.nextEvidenceExpiry ? date(v.nextEvidenceExpiry) : <span className="muted">–</span>}</td>
+      <td data-label="Requests" className="num">{v.requestCount}</td>
       <td className="num">
         {canReassess && (
           <button className="btn sm" onClick={reassess} disabled={busy} aria-busy={busy} aria-label={`Reassess ${v.name}`}>

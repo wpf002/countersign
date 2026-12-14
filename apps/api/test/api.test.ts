@@ -297,3 +297,46 @@ describe("vendor lifecycle", () => {
     expect(xml).toContain("<w:ins ");
   });
 });
+
+describe("pilot readiness", () => {
+  it("stores uploads encrypted and serves the original bytes back", async () => {
+    const dana = await login("dana@example.com");
+    const leo = await login("leo@example.com");
+    const { id } = (await app.inject({ method: "POST", url: "/api/requests", payload: { ...intake, vendorName: `Sealed ${Date.now()}` }, headers: dana })).json();
+    const content = readFileSync(join(FIX, "msa-balanced.txt"));
+    const msa = multipart({ type: "MSA" }, { name: "msa.txt", content, type: "text/plain" });
+    const up = (await app.inject({ method: "POST", url: `/api/requests/${id}/documents`, payload: msa.payload, headers: { ...leo, ...msa.headers } })).json();
+    const row = await db.document.findUniqueOrThrow({ where: { id: up.id } });
+    expect(row.encrypted).toBe(true);
+    expect(Buffer.from(row.bytes).includes(content.subarray(0, 40))).toBe(false);
+    expect(row.text).not.toContain("Agreement");
+    const download = await app.inject({ method: "GET", url: `/api/documents/${up.id}/download`, headers: leo });
+    expect(download.rawPayload.equals(content)).toBe(true);
+    const text = (await app.inject({ method: "GET", url: `/api/documents/${up.id}/text`, headers: leo })).json();
+    expect(text.text).toBe(content.toString("utf8"));
+  });
+
+  it("feeds each person their own notifications and clears unread when seen", async () => {
+    const dana = await login("dana@example.com");
+    const priya = await login("priya@example.com");
+    const { id } = (await app.inject({ method: "POST", url: "/api/requests", payload: { ...intake, vendorName: `Notify ${Date.now()}` }, headers: dana })).json();
+    await app.inject({ method: "POST", url: `/api/requests/${id}/decision`, payload: { decision: "REJECTED", note: "Duplicate tool" }, headers: priya });
+    const feed = (await app.inject({ method: "GET", url: "/api/notifications", headers: dana })).json();
+    expect(feed.unread).toBeGreaterThan(0);
+    expect(feed.items[0].subject).toMatch(/rejected/);
+    await app.inject({ method: "POST", url: "/api/notifications/seen", headers: dana });
+    expect((await app.inject({ method: "GET", url: "/api/notifications", headers: dana })).json().unread).toBe(0);
+    const procurementFeed = (await app.inject({ method: "GET", url: "/api/notifications", headers: priya })).json();
+    expect(procurementFeed.items.some((n: { subject: string }) => n.subject.startsWith("New procurement review"))).toBe(true);
+  });
+
+  it("lets only admins requeue a failed message", async () => {
+    const row = await db.outbox.create({ data: { channel: "EMAIL", to: "x@example.com", subject: "s", body: "b", attempts: 5, error: "HTTP 500" } });
+    const priya = await login("priya@example.com");
+    const alex = await login("admin@example.com");
+    expect((await app.inject({ method: "POST", url: `/api/outbox/${row.id}/retry`, headers: priya })).statusCode).toBe(403);
+    expect((await app.inject({ method: "POST", url: `/api/outbox/${row.id}/retry`, headers: alex })).statusCode).toBe(200);
+    expect(await db.outbox.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({ attempts: 0, error: null });
+    await db.outbox.delete({ where: { id: row.id } });
+  });
+});

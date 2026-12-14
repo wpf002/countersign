@@ -12,7 +12,7 @@ import { Cycle, Evidence, Exceptions, Gate, Reasons, VendorContact } from "@/com
 import { DocumentReader } from "@/components/request/reader";
 import { Activity, Questionnaire, RequesterView } from "@/components/request/record";
 import { Reviews } from "@/components/request/reviews";
-import { DAY_MS, effectiveOutcome } from "@/components/request/shared";
+import { DAY_MS, effectiveOutcome, type Act } from "@/components/request/shared";
 import { isReviewer, useRequireLogin } from "@/components/session";
 
 type Tab = "findings" | "documents" | "questionnaire" | "activity";
@@ -36,16 +36,20 @@ export default function RequestPage({ params }: { params: Promise<{ id: string }
     if (me) load();
   }, [me, load]);
 
-  const act = useCallback(
-    async (fn: () => Promise<unknown>, ok?: string) => {
+  const act: Act = useCallback(
+    async (fn, ok, predict) => {
+      if (predict) {
+        setR((current) => (current ? predict(current) : current));
+        setModal(null);
+      }
       try {
         await fn();
         if (ok) toast(ok);
         setModal(null);
-        load();
       } catch (e) {
         toast((e as Error).message, true);
       }
+      load();
     },
     [load, toast],
   );

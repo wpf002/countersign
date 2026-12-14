@@ -103,14 +103,15 @@ enum Answer {
 }
 
 model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  name      String
-  role      Role
-  createdAt DateTime @default(now())
+  id                  String    @id @default(cuid())
+  email               String    @unique
+  name                String
+  role                Role
+  createdAt           DateTime  @default(now())
+  notificationsSeenAt DateTime?
 
-  requests  VendorRequest[] @relation("requester")
-  tasks     ReviewTask[]
+  requests VendorRequest[] @relation("requester")
+  tasks    ReviewTask[]
 }
 
 model Vendor {
@@ -124,21 +125,21 @@ model Vendor {
 }
 
 model VendorRequest {
-  id               String        @id @default(cuid())
-  number           Int           @unique @default(autoincrement())
+  id               String         @id @default(cuid())
+  number           Int            @unique @default(autoincrement())
   vendorId         String
-  vendor           Vendor        @relation(fields: [vendorId], references: [id])
+  vendor           Vendor         @relation(fields: [vendorId], references: [id])
   requesterId      String
-  requester        User          @relation("requester", fields: [requesterId], references: [id])
+  requester        User           @relation("requester", fields: [requesterId], references: [id])
   intake           Json
   tier             Tier
   policyVersion    String
   reasons          Json
   requiredEvidence EvidenceType[]
   reassessMonths   Int
-  sampled          Boolean       @default(false)
-  status           RequestStatus @default(IN_REVIEW)
-  submittedAt      DateTime      @default(now())
+  sampled          Boolean        @default(false)
+  status           RequestStatus  @default(IN_REVIEW)
+  submittedAt      DateTime       @default(now())
   closedAt         DateTime?
   decidedById      String?
   decisionNote     String?
@@ -194,33 +195,35 @@ model TaskEvent {
 }
 
 model Document {
-  id          String        @id @default(cuid())
-  requestId   String
-  request     VendorRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
-  type        EvidenceType
-  name        String
-  mimeType    String
-  size        Int
-  sha256      String
-  version     Int
-  bytes       Bytes
-  text        String
-  expiresAt   DateTime?
-  uploadedBy  String
-  fromVendor  Boolean       @default(false)
-  current     Boolean       @default(true)
-  createdAt   DateTime      @default(now())
-  findings    Finding[]
+  id         String        @id @default(cuid())
+  requestId  String
+  request    VendorRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  type       EvidenceType
+  name       String
+  mimeType   String
+  size       Int
+  sha256     String
+  version    Int
+  bytes      Bytes
+  text       String
+  expiresAt  DateTime?
+  uploadedBy String
+  fromVendor Boolean       @default(false)
+  current    Boolean       @default(true)
+  /// bytes hold iv + auth tag + AES-256-GCM ciphertext
+  encrypted  Boolean       @default(false)
+  createdAt  DateTime      @default(now())
+  findings   Finding[]
 
   @@index([requestId, type])
 }
 
 model Finding {
-  id              String         @id @default(cuid())
+  id              String          @id @default(cuid())
   requestId       String
-  request         VendorRequest  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  request         VendorRequest   @relation(fields: [requestId], references: [id], onDelete: Cascade)
   documentId      String?
-  document        Document?      @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  document        Document?       @relation(fields: [documentId], references: [id], onDelete: SetNull)
   key             String
   category        String
   title           String
@@ -231,13 +234,13 @@ model Finding {
   suggestion      String?
   source          FindingSource
   confidence      Float
-  status          FindingStatus  @default(OPEN)
+  status          FindingStatus   @default(OPEN)
   reviewerOutcome Outcome?
   resolutionNote  String?
   resolvedBy      String?
   resolvedAt      DateTime?
   supersededAt    DateTime?
-  createdAt       DateTime       @default(now())
+  createdAt       DateTime        @default(now())
   exceptions      RiskException[]
 
   @@index([requestId, category])
@@ -306,15 +309,19 @@ model AuditLog {
 }
 
 model Outbox {
-  id        String    @id @default(cuid())
-  channel   String
-  to        String
-  subject   String
-  body      String
-  payload   Json?
-  createdAt DateTime  @default(now())
-  sentAt    DateTime?
-  error     String?
+  id            String    @id @default(cuid())
+  channel       String
+  to            String
+  subject       String
+  body          String
+  payload       Json?
+  createdAt     DateTime  @default(now())
+  sentAt        DateTime?
+  error         String?
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now())
+
+  @@index([sentAt, nextAttemptAt])
 }
 
 model BaselineCase {

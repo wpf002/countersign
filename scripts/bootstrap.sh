@@ -27,6 +27,15 @@ if [ ! -f .env ]; then
 else
   echo ".env exists, leaving it alone"
 fi
+if ! grep -q "^FILE_ENCRYPTION_KEY=." .env; then
+  KEY="$(openssl rand -base64 32)"
+  if grep -q "^FILE_ENCRYPTION_KEY=" .env; then
+    sed -i.bak "s|^FILE_ENCRYPTION_KEY=.*|FILE_ENCRYPTION_KEY=${KEY}|" .env && rm -f .env.bak
+  else
+    printf '\nFILE_ENCRYPTION_KEY=%s\n' "$KEY" >> .env
+  fi
+  echo "added a FILE_ENCRYPTION_KEY to .env"
+fi
 ln -sf ../../.env apps/api/.env
 
 set -a; . ./.env; set +a

@@ -75,7 +75,7 @@ export default function Requests() {
           </Empty>
         ) : (
           <div className="table-wrap">
-            <table>
+            <table className="cards">
               <thead>
                 <tr>
                   <th>Vendor</th>
@@ -135,7 +135,7 @@ function SummaryLedger({ metrics, open }: { metrics: Metrics; open: ListRow[] })
 function RequestRow({ row: r }: { row: ListRow }) {
   return (
     <tr className="rowlink">
-      <td>
+      <td data-label="Vendor">
         <div className="vendor-cell">
           <Monogram name={r.vendor} />
           <div>
@@ -148,18 +148,18 @@ function RequestRow({ row: r }: { row: ListRow }) {
           </div>
         </div>
       </td>
-      <td>
+      <td data-label="Tier">
         <TierMark tier={r.tier} />
       </td>
-      <td>
+      <td data-label="Reviews">
         <Lanes tasks={r.tasks} />
       </td>
-      <td className="num">{r.openEscalations ? <span className="badge b-risk plain">{r.openEscalations}</span> : <span className="muted">0</span>}</td>
-      <td className="num">
+      <td data-label="Escalations" className="num">{r.openEscalations ? <span className="badge b-risk plain">{r.openEscalations}</span> : <span className="muted">0</span>}</td>
+      <td data-label="Age" className="num">
         <div>{days(r.elapsedDays)}</div>
         {r.vendorWaitDays > VENDOR_WAIT_SHOWN_DAYS && <div className="muted small">{days(r.vendorWaitDays)} vendor</div>}
       </td>
-      <td>
+      <td data-label="Status">
         <StatusBadge status={r.status} />
       </td>
     </tr>

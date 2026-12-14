@@ -29,6 +29,7 @@ const PATHS = {
   chevron: "M9 6l6 6-6 6",
   spark: "M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6",
   calendar: "M4 5h16v16H4zM4 10h16M9 3v4M15 3v4",
+  bell: "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0",
 } as const;
 
 export type IconName = keyof typeof PATHS;

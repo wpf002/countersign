@@ -3,10 +3,10 @@
 import { useEffect, useState } from "react";
 import { api, when } from "@/lib/api";
 import { Icon, type IconName } from "@/components/icons";
-import { Empty, Skeleton } from "@/components/primitives";
+import { Empty, Skeleton, useToast } from "@/components/primitives";
 import { useRequireLogin } from "@/components/session";
 
-interface Msg { id: string; channel: string; to: string; subject: string; body: string; createdAt: string; sentAt: string | null; error: string | null }
+interface Msg { id: string; channel: string; to: string; subject: string; body: string; createdAt: string; sentAt: string | null; error: string | null; attempts: number }
 
 const CHANNEL_ICON: Record<string, IconName> = { EMAIL: "mail", SLACK: "slack", TICKET: "ticket" };
 
@@ -14,9 +14,21 @@ export default function Outbox() {
   const me = useRequireLogin();
   const [rows, setRows] = useState<Msg[] | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const toast = useToast();
+  const load = () => api<Msg[]>("/outbox").then(setRows);
   useEffect(() => {
-    if (me) api<Msg[]>("/outbox").then(setRows);
+    if (me) load();
   }, [me]);
+  const retry = async (id: string) => {
+    setRows((current) => current?.map((m) => (m.id === id ? { ...m, error: null, attempts: 0 } : m)) ?? null);
+    try {
+      await api(`/outbox/${id}/retry`, { method: "POST" });
+      toast("Queued For Retry");
+    } catch (e) {
+      toast((e as Error).message, true);
+      await load();
+    }
+  };
   if (!me) return null;
 
   return (
@@ -62,6 +74,18 @@ export default function Outbox() {
                   {isOpen && (
                     <div id={`msg-${m.id}`} className="small" style={{ padding: "0 20px 16px 64px", whiteSpace: "pre-wrap", color: "var(--text-2)" }}>
                       {m.body}
+                      {m.error && (
+                        <div className="row" style={{ gap: 12, marginTop: 12 }}>
+                          <span className="muted tnum">
+                            {m.error} · {m.attempts} {m.attempts === 1 ? "Attempt" : "Attempts"}
+                          </span>
+                          {me.role === "ADMIN" && !m.sentAt && (
+                            <button className="btn sm" onClick={() => retry(m.id)}>
+                              Retry
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                 </li>

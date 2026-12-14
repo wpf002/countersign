@@ -17,17 +17,20 @@ Research behind each item: [product-research.md](product-research.md), [market-a
 
 Verified with core unit tests, API integration tests against Postgres, a production web build, and browser checks of each flow.
 
-## v1.1 (Pilot Readiness)
+## v1.1 (Pilot Readiness, Built)
 
-Needed before a design partner's real contracts go in.
+| Area | Shipped |
+|---|---|
+| Sign-in | OIDC code flow with PKCE, state and nonce (`openid-client`). First sign-in creates a requester. Production refuses to start without SSO and refuses demo sign-in. |
+| Documents | Uploaded bytes and extracted text encrypted with AES-256-GCM under `FILE_ENCRYPTION_KEY`. Older plaintext rows still read. |
+| Delivery | Outbox worker every 15s: Slack webhook, SMTP email, ticket webhook. Exponential backoff from 1 minute to 1 hour, stops after 5 attempts. Admins requeue failures from the Outbox page. |
+| Notifications | Bell with unread count and a tray fed by the outbox |
+| UI | Optimistic finding actions with rollback. Requests, Vendors and Queue tables become labeled cards under 720px. |
 
-1. SSO (OIDC) through Auth.js, replacing demo sign-in.
-2. File bytes in encrypted object storage behind short-lived signed URLs.
-3. Outbox worker delivering email and Slack, with retries and a dead-letter view.
-4. In-app notification tray.
-5. Optimistic finding actions with rollback.
-6. Card rows for tables under 640px.
-7. OCR for scanned PDFs.
+## v1.1 Remaining
+
+1. Move document bytes to object storage behind short-lived signed URLs, with key rotation.
+2. OCR for scanned PDFs.
 
 ## v1.2 (Match The Leaders)
 

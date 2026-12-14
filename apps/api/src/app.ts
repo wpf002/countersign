@@ -7,8 +7,11 @@ import { ACCESS_LEVELS, CATEGORIES, CONTROLS, CRITICALITIES, DATA_CLASSES, EVIDE
 import { z } from "zod";
 import type { Db, User } from "./db.js";
 import type { Env } from "./env.js";
+import { openBytes, openText } from "./lib/crypto.js";
 import { MAX_UPLOAD_BYTES, extractText, mimeFor, sha256, sniff } from "./lib/extract.js";
+import { registerAuth, sessionUser } from "./auth.js";
 import * as lifecycle from "./lifecycle.js";
+import { markNotificationsSeen, notificationsFor, redactPortalLinks } from "./notifications.js";
 import * as svc from "./service.js";
 
 declare module "fastify" {
@@ -17,8 +20,6 @@ declare module "fastify" {
   }
 }
 
-const SESSION_COOKIE = "cs_session";
-const SESSION_HOURS = 12;
 
 const intakeSchema = z.object({
   vendorName: z.string().trim().min(2).max(120),
@@ -50,7 +51,6 @@ export interface AppOptions {
 export async function buildApp(opts: AppOptions) {
   const app = Fastify({ logger: opts.logger ?? false, trustProxy: true, bodyLimit: 1024 * 1024 });
   const ctx: svc.Ctx = { db: opts.db, env: opts.env, complete: opts.complete, now: opts.now };
-  const prod = opts.env.NODE_ENV === "production";
 
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(cookie, { secret: opts.env.SESSION_SECRET });
@@ -67,13 +67,7 @@ export async function buildApp(opts: AppOptions) {
   });
 
   app.addHook("onRequest", async (req) => {
-    const raw = req.cookies[SESSION_COOKIE];
-    if (!raw) return;
-    const un = req.unsignCookie(raw);
-    if (!un.valid || !un.value) return;
-    const [userId, issued] = un.value.split(".");
-    if (!userId || !issued || Date.now() - Number(issued) > SESSION_HOURS * 3_600_000) return;
-    req.user = await opts.db.user.findUnique({ where: { id: userId } });
+    req.user = await sessionUser(opts.db, req);
   });
 
   app.setErrorHandler((err: Error & { statusCode?: number; validation?: unknown }, req, reply) => {
@@ -91,24 +85,7 @@ export async function buildApp(opts: AppOptions) {
   const idParam = (req: FastifyRequest) => z.object({ id: z.string().min(1).max(40) }).parse(req.params).id;
 
   /* ---------------------------------------------------------------- auth */
-  // Demo sign-in: pick a seeded user. Swap for SSO (SAML/OIDC) before real data goes in.
-  app.get("/api/auth/users", async () => opts.db.user.findMany({ select: { id: true, name: true, email: true, role: true }, orderBy: { role: "asc" } }));
-  app.post("/api/auth/login", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (req, reply) => {
-    const { email } = z.object({ email: z.string().email() }).parse(req.body);
-    const user = await opts.db.user.findUnique({ where: { email } });
-    if (!user) throw new svc.HttpError(401, "Unknown user");
-    reply.setCookie(SESSION_COOKIE, `${user.id}.${Date.now()}`, { signed: true, httpOnly: true, sameSite: "lax", secure: prod, path: "/", maxAge: SESSION_HOURS * 3600 });
-    return { id: user.id, name: user.name, role: user.role };
-  });
-  app.post("/api/auth/logout", async (_req, reply) => {
-    reply.clearCookie(SESSION_COOKIE, { path: "/" });
-    return { ok: true };
-  });
-  // 200 with null when signed out, so the web app can check the session without an error
-  app.get("/api/auth/me", async (req) => {
-    const u = req.user;
-    return u ? { id: u.id, name: u.name, email: u.email, role: u.role } : null;
-  });
+  registerAuth(app, opts.db, opts.env);
 
   /* ---------------------------------------------------------------- reference data */
   app.get("/api/meta", async () => ({ dataClasses: DATA_CLASSES, access: ACCESS_LEVELS, criticality: CRITICALITIES, categories: CATEGORIES, evidenceTypes: EVIDENCE_TYPES, reviewTypes: REVIEW_TYPES, controls: CONTROLS.map((c) => ({ id: c.id, question: c.question, requiredFrom: c.requiredFrom })), playbook: PLAYBOOK }));
@@ -201,14 +178,14 @@ export async function buildApp(opts: AppOptions) {
     const d = await opts.db.document.findUnique({ where: { id: idParam(req) }, include: { request: true } });
     if (!d || (!svc.isReviewer(u) && d.request.requesterId !== u.id)) throw new svc.HttpError(404, "Not found");
     reply.header("content-type", d.mimeType).header("content-disposition", `attachment; filename="${d.name.replace(/"/g, "")}"`).header("x-content-type-options", "nosniff");
-    return reply.send(Buffer.from(d.bytes));
+    return reply.send(openBytes(d, opts.env.FILE_ENCRYPTION_KEY));
   });
   app.get("/api/documents/:id/text", async (req) => {
     const u = auth(req);
     if (!svc.isReviewer(u)) throw new svc.HttpError(403, "Reviewers only");
-    const d = await opts.db.document.findUnique({ where: { id: idParam(req) }, select: { id: true, name: true, type: true, version: true, text: true } });
+    const d = await opts.db.document.findUnique({ where: { id: idParam(req) }, select: { id: true, name: true, type: true, version: true, text: true, encrypted: true } });
     if (!d) throw new svc.HttpError(404, "Not found");
-    return d;
+    return { id: d.id, name: d.name, type: d.type, version: d.version, text: openText(d, opts.env.FILE_ENCRYPTION_KEY) };
   });
 
   app.post("/api/findings/:id", async (req) => {
@@ -293,8 +270,19 @@ export async function buildApp(opts: AppOptions) {
   app.get("/api/outbox", async (req) => {
     reviewerOnly(req);
     const rows = await opts.db.outbox.findMany({ orderBy: { createdAt: "desc" }, take: 100 });
-    // portal links are bearer credentials; never echo them back
-    return rows.map((r) => ({ ...r, body: r.body.replace(/\/portal\/[A-Za-z0-9_-]+/g, "/portal/[link hidden]") }));
+    return rows.map((r) => ({ ...r, body: redactPortalLinks(r.body) }));
+  });
+  app.post("/api/outbox/:id/retry", async (req) => {
+    const u = auth(req);
+    if (u.role !== "ADMIN") throw new svc.HttpError(403, "Admins only");
+    const updated = await opts.db.outbox.updateMany({ where: { id: idParam(req), sentAt: null }, data: { attempts: 0, error: null, nextAttemptAt: new Date() } });
+    if (!updated.count) throw new svc.HttpError(404, "No unsent message with that id");
+    return { ok: true };
+  });
+  app.get("/api/notifications", async (req) => notificationsFor(ctx, auth(req)));
+  app.post("/api/notifications/seen", async (req) => {
+    await markNotificationsSeen(ctx, auth(req));
+    return { ok: true };
   });
   app.post("/api/admin/baseline", async (req) => {
     const u = auth(req);

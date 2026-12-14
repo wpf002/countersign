@@ -5,7 +5,7 @@ import { api, humanize } from "@/lib/api";
 import type { Finding, Outcome } from "@/lib/types";
 import { Icon } from "../icons";
 import { Chip, Empty, Modal, OutcomeBadge, Switch } from "../primitives";
-import { canActOnFinding, effectiveOutcome, outcomeClass, type PanelProps } from "./shared";
+import { canActOnFinding, effectiveOutcome, outcomeClass, predictFindingAction, type FindingAction, type PanelProps } from "./shared";
 
 const CATEGORIES = ["LEGAL", "PRIVACY", "SECURITY"] as const;
 type Category = (typeof CATEGORIES)[number];
@@ -134,7 +134,7 @@ function FindingActions({ f, r, me, open, act, setModal, showInDocument }: Panel
   const can = open && canActOnFinding(me, f.category);
   const closed = f.status !== "OPEN";
   const close = () => setModal(null);
-  const post = (body: object, ok: string) => act(() => api(`/findings/${f.id}`, { method: "POST", json: body }), ok);
+  const post = (body: FindingAction, ok: string) => act(() => api(`/findings/${f.id}`, { method: "POST", json: body }), ok, (current) => predictFindingAction(current, f.id, body, me.name));
   return (
       <div className="btn-group">
         {f.citation && f.documentId && (

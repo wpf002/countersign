@@ -7,6 +7,7 @@ import { api, humanize } from "@/lib/api";
 import type { ListRow, Me } from "@/lib/types";
 import { Icon, SealMark, type IconName } from "./icons";
 import { Avatar, useDialogFocus } from "./primitives";
+import { NotificationBell } from "./notifications";
 import { isReviewer, publish, useMe } from "./session";
 
 interface NavItem { href: string; label: string; icon: IconName; reviewerOnly: boolean }
@@ -52,6 +53,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Link href="/" className="brand" aria-label="Countersign home">
             <SealMark />
           </Link>
+          {me && <NotificationBell path={path} />}
           <NavLinks items={items} path={path} />
         </div>
         {children}
@@ -106,10 +108,11 @@ function Sidebar({ me, items, path, openPalette }: { me: Me | null | undefined; 
             <div className="strong">{me.name}</div>
             <div className="muted small">{humanize(me.role)}</div>
           </div>
+          <NotificationBell path={path} />
           <button
             className="btn quiet icon"
-            aria-label="Switch User"
-            title="Switch User"
+            aria-label="Sign Out"
+            title="Sign Out"
             onClick={async () => {
               await api("/auth/logout", { method: "POST" });
               publish(null);

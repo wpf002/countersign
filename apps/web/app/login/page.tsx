@@ -19,14 +19,25 @@ const WHAT: Record<Role, string> = {
   ADMIN: "Everything",
 };
 
+interface AuthConfig { sso: boolean; demo: boolean }
+
+const SSO_FAILED = "Single sign-on didn't finish. Try again or ask an admin to check your account";
+
 export default function Login() {
+  const [config, setConfig] = useState<AuthConfig | null>(null);
   const [users, setUsers] = useState<Me[] | null>(null);
   const [err, setErr] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const router = useRouter();
 
   useEffect(() => {
-    api<Me[]>("/auth/users").then(setUsers).catch((e: Error) => setErr(e.message));
+    if (new URLSearchParams(window.location.search).get("error") === "sso") setErr(SSO_FAILED);
+    api<AuthConfig>("/auth/config")
+      .then((c) => {
+        setConfig(c);
+        if (c.demo) return api<Me[]>("/auth/users").then(setUsers);
+      })
+      .catch((e: Error) => setErr(`${e.message}. Check the API is running`));
   }, []);
 
   const signIn = async (u: Me) => {
@@ -57,10 +68,15 @@ export default function Login() {
       <section className="login-pick">
         <div className="stack-sm">
           <h1>Sign In</h1>
-          <p className="muted">Demo Mode · Pick A Person</p>
+          {config?.demo && <p className="muted">Demo Mode · Pick A Person</p>}
         </div>
-        {err && <Banner tone="bad">{err}. Check the API is running.</Banner>}
-        <div className="people">
+        {err && <Banner tone="bad">{err}.</Banner>}
+        {config?.sso && (
+          <a className="btn primary login-sso" href="/api/auth/oidc/start">
+            Continue With SSO
+          </a>
+        )}
+        {(config === null || config.demo) && <div className="people">
           {(users ?? []).map((u) => (
             <button key={u.id} className="person" onClick={() => signIn(u)} disabled={pending !== null} aria-busy={pending === u.id}>
               <Avatar name={u.name} />
@@ -75,7 +91,7 @@ export default function Login() {
             </button>
           ))}
           {users === null && !err && Array.from({ length: 8 }, (_, i) => <div key={i} className="skeleton" style={{ height: 60 }} />)}
-        </div>
+        </div>}
       </section>
     </main>
   );

@@ -26,10 +26,10 @@ As of December 2026. Countersign's UI measured against WCAG 2.2 AA (what enterpr
 | Command palette | Linear, Vercel | ⌘K across pages and requests | Pass |
 | Evidence next to the finding | Whistic, LegalOn | Show In Document highlights the quote in the reader | Pass |
 | Empty states with a next action | Common pattern | Every empty state has a button | Pass |
-| Optimistic saves with rollback | Linear | Saves wait for the server and show a toast. Most finish well under 400ms locally. | Gap, v1.1 |
-| Mobile layout | Most review tools are desktop-first | Sidebar becomes a top bar. Wide tables scroll sideways. | Partial, v1.1 card rows under 640px |
+| Optimistic saves with rollback | Linear | Finding actions update the card at once. A failed save reloads the request and shows the error. | Fixed in v1.1 |
+| Mobile layout | Most review tools are desktop-first | Sidebar becomes a top bar. Requests, Vendors and Queue tables become labeled cards under 720px. | Fixed in v1.1 |
 | Saved views and column choice | Prevalent, OneTrust | Fixed columns, three filters | Gap, v1.2 |
-| In-app notifications | Zip, Ironclad | Outbox only | Gap, v1.1 |
+| In-app notifications | Zip, Ironclad | Bell with unread count, tray fed by the outbox (your email plus your role channel) | Fixed in v1.1 |
 
 ## Against Competitors
 
@@ -40,10 +40,9 @@ As of December 2026. Countersign's UI measured against WCAG 2.2 AA (what enterpr
 
 ## Next UX Work
 
-1. Card rows for Requests and Vendors under 640px.
-2. Optimistic updates for finding actions, rolling back on error.
-3. In-app notification tray fed by the outbox.
-4. Saved views on Vendors (risk, tier, standing).
+1. Saved views on Vendors (risk, tier, standing).
+2. Optimistic updates for review decisions and exceptions, matching finding actions.
+3. Links from a notification to the request it's about.
 
 ## Sources
 

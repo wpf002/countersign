@@ -73,7 +73,7 @@ export default function Queue() {
 function QueueTable({ rows }: { rows: Item[] }) {
   return (
     <div className="table-wrap">
-      <table>
+      <table className="cards">
         <thead>
           <tr>
             <th>Vendor</th>
@@ -86,7 +86,7 @@ function QueueTable({ rows }: { rows: Item[] }) {
         <tbody>
           {rows.map((i) => (
             <tr key={i.id} className="rowlink">
-              <td>
+              <td data-label="Vendor">
                 <div className="vendor-cell">
                   <Monogram name={i.vendor} />
                   <div>
@@ -97,7 +97,7 @@ function QueueTable({ rows }: { rows: Item[] }) {
                   </div>
                 </div>
               </td>
-              <td>
+              <td data-label="Review">
                 <div className="row">
                   <span className="strong">{humanize(i.type)}</span>
                   {i.depth === "LIGHT" && <span className="badge b-ghost plain">Light</span>}
@@ -105,11 +105,11 @@ function QueueTable({ rows }: { rows: Item[] }) {
                   {i.sampled && <span className="badge b-wait plain">Sampled</span>}
                 </div>
               </td>
-              <td>
+              <td data-label="Tier">
                 <TierMark tier={i.tier} />
               </td>
-              <td className="num">{i.openFindings ? <span className="strong">{i.openFindings}</span> : <span className="muted">0</span>}</td>
-              <td className="num" title={when(i.slaDueAt)}>
+              <td data-label="Open Findings" className="num">{i.openFindings ? <span className="strong">{i.openFindings}</span> : <span className="muted">0</span>}</td>
+              <td data-label="Due" className="num" title={when(i.slaDueAt)}>
                 {i.overdue ? <span className="badge b-risk">Overdue {relative(i.slaDueAt).replace(" ago", "")}</span> : <span className="tnum">Due {relative(i.slaDueAt)}</span>}
               </td>
             </tr>

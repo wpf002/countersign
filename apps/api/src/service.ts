@@ -34,6 +34,7 @@ import {
 } from "@countersign/core";
 import type { Db, Prisma, Role, User } from "./db.js";
 import type { Env } from "./env.js";
+import { encryptBytes, openText, sealText } from "./lib/crypto.js";
 import { notify } from "./lib/notify.js";
 
 export class HttpError extends Error {
@@ -67,6 +68,9 @@ function canActOnCategory(u: User, category: string): boolean {
 function canActOnTask(u: User, type: string): boolean {
   return u.role === "ADMIN" || u.role === type;
 }
+
+const humanTier = (tier: string) => tier.charAt(0) + tier.slice(1).toLowerCase().replace(/_/g, " ");
+const dueLabel = (d: Date) => `${d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC" })} UTC`;
 
 export async function audit(ctx: Ctx, requestId: string | null, actor: string, action: string, detail?: unknown) {
   await ctx.db.auditLog.create({ data: { requestId, actor, action, detail: (detail ?? undefined) as never, at: now(ctx) } });
@@ -116,7 +120,7 @@ export async function createRequest(ctx: Ctx, user: User, intake: Intake) {
   await ctx.db.taskEvent.createMany({ data: req.tasks.map((t) => ({ taskId: t.id, requestId: req.id, status: "QUEUED" as const, at, actor: "system" })) });
   await audit(ctx, req.id, actorLabel(user), "request.created", { tier: decision.tier, reasons: decision.reasons, policy: decision.policyVersion });
   for (const t of req.tasks) {
-    await notify(ctx.db, { channel: "SLACK", to: `#vendor-${t.type.toLowerCase()}`, subject: `New ${t.type.toLowerCase()} review: ${vendor.name}`, body: `CS-${String(req.number).padStart(4, "0")} · ${decision.tier} · due ${t.slaDueAt.toISOString()}` }, ctx.env.SLACK_WEBHOOK_URL);
+    await notify(ctx.db, { channel: "SLACK", to: `#vendor-${t.type.toLowerCase()}`, subject: `New ${t.type.toLowerCase()} review: ${vendor.name}`, body: `${reference(req.number)} · ${humanTier(decision.tier)} · Due ${dueLabel(t.slaDueAt)}` });
   }
   return { id: req.id, number: req.number, tier: decision.tier, sampled };
 }
@@ -299,7 +303,7 @@ export async function transitionTask(ctx: Ctx, user: User, taskId: string, actio
   if (action.kind === "complete") {
     const fresh = await ctx.db.vendorRequest.findUniqueOrThrow({ where: { id: task.requestId }, include: { tasks: true, findings: { where: { supersededAt: null } }, vendor: true } });
     const gate = approvalGate(fresh.tasks.map((t) => ({ type: t.type, status: t.status, decision: t.decision })), fresh.findings.map((f) => ({ key: f.key, title: f.title, outcome: (f.reviewerOutcome ?? f.outcome) as CoreOutcome, severity: f.severity, status: f.status })));
-    if (gate.ready) await notify(ctx.db, { channel: "SLACK", to: "#vendor-procurement", subject: `Ready for final approval: ${fresh.vendor.name}`, body: `${reference(fresh.number)} cleared every review.` }, ctx.env.SLACK_WEBHOOK_URL);
+    if (gate.ready) await notify(ctx.db, { channel: "SLACK", to: "#vendor-procurement", subject: `Ready for final approval: ${fresh.vendor.name}`, body: `${reference(fresh.number)} cleared every review.` });
   }
 }
 
@@ -398,8 +402,9 @@ export async function addDocument(
       size: opts.bytes.length,
       sha256: opts.sha256,
       version: (prev._max.version ?? 0) + 1,
-      bytes: new Uint8Array(opts.bytes),
-      text: opts.text,
+      bytes: new Uint8Array(encryptBytes(opts.bytes, ctx.env.FILE_ENCRYPTION_KEY)),
+      text: sealText(opts.text, ctx.env.FILE_ENCRYPTION_KEY),
+      encrypted: true,
       expiresAt: opts.expiresAt,
       uploadedBy: opts.uploadedBy,
       fromVendor: opts.fromVendor,
@@ -452,14 +457,15 @@ export async function analyzeContract(ctx: Ctx, documentId: string) {
     personalData: intake.dataTypes.some((d) => ["PERSONAL", "SENSITIVE_PERSONAL", "CUSTOMER"].includes(d)),
     vendorTerms: [doc.request.vendor.name.split(/\s+/)[0] ?? ""],
   };
-  const rules = reviewContract(doc.text, reviewCtx);
+  const text = openText(doc, ctx.env.FILE_ENCRYPTION_KEY);
+  const rules = reviewContract(text, reviewCtx);
   await syncFindings(ctx, doc.requestId, ["LEGAL", "PRIVACY"], ["RULE"], doc.id, rules);
   if (ctx.complete) {
     // AI runs after the response; rule findings are already in place.
     const complete = ctx.complete;
     void (async () => {
       try {
-        const ai = await aiReviewContract(doc.text, reviewCtx, complete);
+        const ai = await aiReviewContract(text, reviewCtx, complete);
         const extra = mergeFindings(rules, ai.findings).filter((f) => f.source === "AI");
         await syncFindings(ctx, doc.requestId, ["LEGAL", "PRIVACY"], ["AI"], doc.id, extra);
         await audit(ctx, doc.requestId, "ai", "ai.contract_reviewed", { kept: extra.length, dropped: ai.dropped });
@@ -472,7 +478,7 @@ export async function analyzeContract(ctx: Ctx, documentId: string) {
 
 export async function analyzeSecurity(ctx: Ctx, requestId: string) {
   const r = await ctx.db.vendorRequest.findUniqueOrThrow({ where: { id: requestId }, include: { documents: { where: { current: true } }, answers: true } });
-  const evidence = r.documents.map((d) => ({ type: d.type as CoreEvidence, name: d.name, text: d.text, expiresAt: d.expiresAt?.toISOString() ?? null }));
+  const evidence = r.documents.map((d) => ({ type: d.type as CoreEvidence, name: d.name, text: openText(d, ctx.env.FILE_ENCRYPTION_KEY), expiresAt: d.expiresAt?.toISOString() ?? null }));
   if (r.answers.length && !evidence.some((e) => e.type === "QUESTIONNAIRE")) evidence.push({ type: "QUESTIONNAIRE", name: "Portal answers", text: "", expiresAt: null });
   const res = reviewSecurity({
     tier: r.tier as CoreTier,
@@ -711,7 +717,7 @@ export async function slaSweep(ctx: Ctx) {
   });
   for (const t of due) {
     const hours = Math.round((at.getTime() - t.slaDueAt.getTime()) / 3_600_000);
-    await notify(ctx.db, { channel: "SLACK", to: `#vendor-${t.type.toLowerCase()}`, subject: `Overdue: ${t.request.vendor.name} ${t.type.toLowerCase()} review`, body: `${reference(t.request.number)} is ${hours}h past SLA.` }, ctx.env.SLACK_WEBHOOK_URL);
+    await notify(ctx.db, { channel: "SLACK", to: `#vendor-${t.type.toLowerCase()}`, subject: `Overdue: ${t.request.vendor.name} ${t.type.toLowerCase()} review`, body: `${reference(t.request.number)} is ${hours}h past SLA.` });
     await ctx.db.reviewTask.update({ where: { id: t.id }, data: { lastReminderAt: at } });
   }
   return due.length;

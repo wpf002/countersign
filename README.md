@@ -40,7 +40,7 @@ Set `ANTHROPIC_API_KEY` in `.env` to add Claude's second opinion on contracts. W
 
 ## Demo Walkthrough
 
-Sign in at `/login` as any seeded person (demo auth; swap for SSO before real data).
+Sign in at `/login` as any seeded person. Demo sign-in is on outside production; set the `OIDC_*` variables to add single sign-on.
 
 1. **Dana (Requester)** → New Request. Tick "Our customers' data" and watch the review path flip to Elevated with the reasons listed.
 2. **Leo (Legal)** → Brightline HR. The MSA is already reviewed: each flagged clause quotes the contract and offers playbook language. Accept one, Disagree with another. Disagreements become eval labels.
@@ -53,6 +53,7 @@ Sign in at `/login` as any seeded person (demo auth; swap for SSO before real da
 9. **Documents tab** on any request → the extracted text with every finding highlighted in place.
 10. **Leo** → Brightline HR → Redline downloads a Word file with the playbook changes as tracked changes.
 11. **Dana** → Withdraw any open request she raised.
+12. **Bell** next to your name → messages sent to you or your review team since you last looked.
 
 Press ⌘K anywhere to jump to a page or request.
 
@@ -89,9 +90,27 @@ Every task status change is an event. Elapsed time is split into one bucket per 
 - Critical findings need executive risk acceptance. Exceptions max out at 12 months.
 - Vendor portal uses a 256-bit random token stored as a SHA-256 hash, 30-day expiry, rate limited. Tokens are redacted from the Outbox view.
 - Uploads: 15 MB cap, type decided by magic bytes, not the client's mimetype. SHA-256 recorded for every version.
-- Append-only audit log of every action.
+- Append-only audit log of every action, including SSO sign-ins.
+- SSO: OIDC authorization code flow with PKCE, state and nonce, ID token verified against the issuer's keys. Unverified emails are refused. `NODE_ENV=production` won't start without `OIDC_ISSUER` or with `DEMO_LOGIN=true`.
+- Documents: bytes and extracted text are AES-256-GCM encrypted in Postgres with `FILE_ENCRYPTION_KEY` (`openssl rand -base64 32`). Losing the key loses the documents.
 
-**Before real contracts go in:** replace demo sign-in with SSO, move file bytes to encrypted object storage, put the LLM call under zero-retention terms, and get the design partner's infosec sign-off.
+**Before real contracts go in:** move document bytes to object storage, put the LLM call under zero-retention terms, and get the design partner's infosec sign-off.
+
+### Delivery
+
+The API drains the Outbox every 15 seconds. Each channel sends only when configured; otherwise its messages wait in the Outbox.
+
+| Channel | Variable |
+|---|---|
+| Slack | `SLACK_WEBHOOK_URL` |
+| Email | `SMTP_URL` (`smtps://user:pass@host`), `MAIL_FROM` |
+| Ticket | `TICKET_WEBHOOK_URL`, optional `TICKET_WEBHOOK_TOKEN` (sent as a bearer token). Receives the approval ticket JSON. |
+
+Failures retry with backoff (1 minute doubling to 1 hour) and stop after 5 attempts. Admins requeue from the Outbox page.
+
+### Single Sign-On
+
+Register `http://localhost:3000/api/auth/oidc/callback` (or `${WEB_ORIGIN}/api/auth/oidc/callback`) as the redirect URI with your identity provider, then set `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. People who sign in for the first time become requesters; an admin changes roles.
 
 ## Scripts
 
@@ -111,4 +130,4 @@ Every task status change is an event. Elapsed time is split into one bucket per 
 
 ## Not Built Yet
 
-Trust-center import, SIG/CAIQ mapping, live email/Slack delivery, ERP/CLM sync (approvals export as a Jira-shaped ticket instead), OCR for scanned PDFs, a worker to send queued emails, multi-tenant isolation.
+Trust-center import, SIG/CAIQ mapping, ERP/CLM sync (approvals post as a Jira-shaped ticket to a webhook instead), OCR for scanned PDFs, object storage for documents, multi-tenant isolation.
