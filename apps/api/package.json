@@ -1,6 +1,6 @@
 {
   "name": "@countersign/api",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -21,6 +21,7 @@
     "@fastify/rate-limit": "^10.2.1",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
+    "docx": "9.16.2",
     "fastify": "^5.2.0",
     "mammoth": "^1.8.0",
     "pg": "^8.13.1",
@@ -31,6 +32,7 @@
     "@types/node": "^22.10.2",
     "@types/pg": "^8.11.10",
     "dotenv": "^16.6.1",
+    "jszip": "3.10.2",
     "prisma": "^7.10.1",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",

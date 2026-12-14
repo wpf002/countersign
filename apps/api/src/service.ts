@@ -16,6 +16,7 @@ import {
   evaluate,
   mergeFindings,
   requiredControls,
+  residualRisk,
   reviewContract,
   reviewSecurity,
   selectedForSampling,
@@ -24,6 +25,7 @@ import {
   type Complete,
   type EvidenceType as CoreEvidence,
   type Finding as CoreFinding,
+  type GateFinding,
   type Intake,
   type Label,
   type Outcome as CoreOutcome,
@@ -51,7 +53,7 @@ const DAY = 86_400_000;
 const REVIEWER_ROLES: Role[] = ["PROCUREMENT", "LEGAL", "SECURITY", "PRIVACY", "FINANCE", "EXECUTIVE", "ADMIN"];
 export const isReviewer = (u: User) => REVIEWER_ROLES.includes(u.role);
 const now = (ctx: Ctx) => (ctx.now ? ctx.now() : new Date());
-const actorLabel = (u: User | null, fallback = "system") => (u ? `${u.name} (${u.role.toLowerCase()})` : fallback);
+export const actorLabel = (u: User | null, fallback = "system") => (u ? `${u.name} (${u.role.toLowerCase()})` : fallback);
 const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
 
 /** Which finding categories a role may act on. */
@@ -66,11 +68,11 @@ function canActOnTask(u: User, type: string): boolean {
   return u.role === "ADMIN" || u.role === type;
 }
 
-async function audit(ctx: Ctx, requestId: string | null, actor: string, action: string, detail?: unknown) {
+export async function audit(ctx: Ctx, requestId: string | null, actor: string, action: string, detail?: unknown) {
   await ctx.db.auditLog.create({ data: { requestId, actor, action, detail: (detail ?? undefined) as never, at: now(ctx) } });
 }
 
-async function setTaskStatus(ctx: Ctx, taskId: string, status: "QUEUED" | "ACTIVE" | "WAITING_VENDOR" | "DONE", actor: string, extra: Prisma.ReviewTaskUpdateInput = {}) {
+export async function setTaskStatus(ctx: Ctx, taskId: string, status: "QUEUED" | "ACTIVE" | "WAITING_VENDOR" | "DONE", actor: string, extra: Prisma.ReviewTaskUpdateInput = {}) {
   const t = await ctx.db.reviewTask.findUniqueOrThrow({ where: { id: taskId } });
   if (t.status === status && !Object.keys(extra).length) return t;
   const at = now(ctx);
@@ -140,14 +142,20 @@ export async function loadRequest(ctx: Ctx, user: User, id: string) {
   });
   if (!r) throw new HttpError(404, "Request not found");
   if (!isReviewer(user) && r.requesterId !== user.id) throw new HttpError(404, "Request not found");
+  const findings = gateFindings(r.findings);
   const gate = approvalGate(
     r.tasks.map((t) => ({ type: t.type, status: t.status, decision: t.decision })),
-    r.findings.map((f) => ({ key: f.key, title: f.title, outcome: (f.reviewerOutcome ?? f.outcome) as CoreOutcome, severity: f.severity, status: f.status })),
+    findings,
   );
   const cycle = cycleBreakdown({ submittedAt: r.submittedAt, closedAt: r.closedAt, now: now(ctx), events: r.events.map((e) => ({ taskId: e.taskId, at: e.at, status: e.status })), deferredTaskIds: r.tasks.filter((t) => t.type === "EXECUTIVE").map((t) => t.id) });
   const missingEvidence = missingEvidenceFor(r.requiredEvidence as CoreEvidence[], r.documents.filter((d) => d.current), r.answers.length);
   const controls = requiredControls(r.tier as CoreTier).map((c) => ({ id: c.id, question: c.question }));
-  return { ...r, reference: reference(r.number), gate, cycle, missingEvidence, controls };
+  const risk = residualRisk(r.tier as CoreTier, findings, r.exceptions.length);
+  return { ...r, reference: reference(r.number), gate, cycle, missingEvidence, controls, residualRisk: risk };
+}
+
+function gateFindings(rows: { key: string; title: string; outcome: string; reviewerOutcome: string | null; severity: string; status: string }[]) {
+  return rows.map((f) => ({ key: f.key, title: f.title, outcome: (f.reviewerOutcome ?? f.outcome) as CoreOutcome, severity: f.severity as CoreFinding["severity"], status: f.status as GateFinding["status"] }));
 }
 
 function missingEvidenceFor(required: CoreEvidence[], docs: { type: string; expiresAt: Date | null }[], answerCount: number): CoreEvidence[] {
@@ -199,6 +207,7 @@ export async function listVendors(ctx: Ctx, user: User) {
           reassessMonths: true,
           exceptions: { select: { expiresAt: true } },
           documents: { where: { current: true, expiresAt: { not: null } }, select: { expiresAt: true } },
+          findings: { where: { supersededAt: null }, select: { key: true, title: true, outcome: true, reviewerOutcome: true, severity: true, status: true } },
         },
       },
     },
@@ -229,6 +238,7 @@ export async function listVendors(ctx: Ctx, user: User) {
         reassessBy: posture.reassessBy,
         daysUntilReassess: posture.daysUntilReassess,
         nextEvidenceExpiry: posture.nextEvidenceExpiry,
+        residualRisk: residualRisk(latest.tier as CoreTier, gateFindings(latest.findings), latest.exceptions.length),
       },
     ];
   });
@@ -367,7 +377,7 @@ export async function vendorAnswerQuestion(ctx: Ctx, token: string, questionId: 
 
 /* ------------------------------------------------------------------ documents + analysis */
 
-const SECURITY_TYPES = ["SOC2", "ISO27001", "QUESTIONNAIRE", "PENTEST", "INSURANCE", "BCP"];
+const SECURITY_TYPES = ["SOC2", "ISO27001", "QUESTIONNAIRE", "PENTEST", "INSURANCE", "BCP", "BRIDGE_LETTER"];
 
 export async function addDocument(
   ctx: Ctx,

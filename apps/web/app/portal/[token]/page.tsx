@@ -24,7 +24,7 @@ const ANSWERS = [
   ["NO", "No"],
   ["NA", "N/A"],
 ] as const;
-const DOC_TYPES = ["SOC2", "ISO27001", "PENTEST", "INSURANCE", "BCP", "DPA", "MSA", "OTHER"];
+const DOC_TYPES = ["SOC2", "BRIDGE_LETTER", "ISO27001", "PENTEST", "INSURANCE", "BCP", "DPA", "MSA", "OTHER"];
 const evidenceLabel = (t: string) => (t === "SOC2" ? "SOC 2 Type II Or ISO 27001" : t === "QUESTIONNAIRE" ? "Security Questionnaire" : evidence(t));
 
 export default function VendorPortal({ params }: { params: Promise<{ token: string }> }) {

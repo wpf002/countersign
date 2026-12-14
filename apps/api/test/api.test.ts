@@ -36,11 +36,18 @@ afterAll(async () => {
   await db.$disconnect();
 });
 
+const sessions = new Map<string, { cookie: string; origin: string }>();
+
+/** Sessions are reused because the login route is rate limited. */
 async function login(email: string) {
+  const cached = sessions.get(email);
+  if (cached) return cached;
   const res = await app.inject({ method: "POST", url: "/api/auth/login", payload: { email }, headers: { origin: ORIGIN } });
   expect(res.statusCode).toBe(200);
   const c = res.cookies.find((x) => x.name === "cs_session")!;
-  return { cookie: `cs_session=${c.value}`, origin: ORIGIN };
+  const session = { cookie: `cs_session=${c.value}`, origin: ORIGIN };
+  sessions.set(email, session);
+  return session;
 }
 
 function multipart(fields: Record<string, string>, file: { name: string; content: Buffer; type: string }) {
@@ -236,5 +243,57 @@ describe("vendor registry", () => {
     const row = (res.json() as { name: string; standing: string; requestCount: number; reassessBy: string | null; latest: { reference: string } }[]).find((v) => v.name === name);
     expect(row).toMatchObject({ standing: "IN_REVIEW", requestCount: 1, reassessBy: null });
     expect(row?.latest.reference).toMatch(/^CS-\d{4}$/);
+  });
+});
+
+describe("vendor lifecycle", () => {
+  it("withdraws a request, then reassesses the vendor from the same intake", async () => {
+    const dana = await login("dana@example.com");
+    const priya = await login("priya@example.com");
+    const leo = await login("leo@example.com");
+    const name = `Lifecycle Vendor ${Date.now()}`;
+    const { id } = (await app.inject({ method: "POST", url: "/api/requests", payload: { ...intake, vendorName: name }, headers: dana })).json();
+
+    const vendors = (await app.inject({ method: "GET", url: "/api/vendors", headers: priya })).json() as { id: string; name: string }[];
+    const vendorId = vendors.find((v) => v.name === name)!.id;
+    expect((await app.inject({ method: "POST", url: `/api/vendors/${vendorId}/reassess`, headers: priya })).statusCode).toBe(409);
+
+    expect((await app.inject({ method: "POST", url: `/api/requests/${id}/withdraw`, payload: {}, headers: leo })).statusCode).toBe(403);
+    expect((await app.inject({ method: "POST", url: `/api/requests/${id}/withdraw`, payload: { note: "Picked another tool" }, headers: dana })).statusCode).toBe(200);
+    const closed = (await app.inject({ method: "GET", url: `/api/requests/${id}`, headers: dana })).json();
+    expect(closed.status).toBe("WITHDRAWN");
+    expect(closed.tasks.every((t: { status: string }) => t.status === "DONE")).toBe(true);
+
+    expect((await app.inject({ method: "POST", url: `/api/vendors/${vendorId}/reassess`, headers: dana })).statusCode).toBe(403);
+    const again = await app.inject({ method: "POST", url: `/api/vendors/${vendorId}/reassess`, headers: priya });
+    expect(again.statusCode).toBe(201);
+    const fresh = (await app.inject({ method: "GET", url: `/api/requests/${again.json().id}`, headers: priya })).json();
+    expect(fresh).toMatchObject({ status: "IN_REVIEW", requester: { email: "dana@example.com" } });
+    expect(fresh.intake.serviceDescription).toBe(intake.serviceDescription);
+  });
+
+  it("exports the registry as CSV", async () => {
+    const priya = await login("priya@example.com");
+    const res = await app.inject({ method: "GET", url: "/api/vendors/export", headers: priya });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toMatch(/text\/csv/);
+    expect(res.body.split("\r\n")[0]).toBe("Vendor,Domain,Reference,Tier,Standing,Residual Risk,Reassess By,Next Evidence Expiry,Requests");
+  });
+
+  it("exports a tracked-changes redline for open contract findings", async () => {
+    const dana = await login("dana@example.com");
+    const leo = await login("leo@example.com");
+    const { id } = (await app.inject({ method: "POST", url: "/api/requests", payload: { ...intake, vendorName: `Redline ${Date.now()}` }, headers: dana })).json();
+    expect((await app.inject({ method: "GET", url: `/api/requests/${id}/redline`, headers: leo })).statusCode).toBe(409);
+    const msa = multipart({ type: "MSA" }, { name: "msa.txt", content: readFileSync(join(FIX, "msa-vendor-paper.txt")), type: "text/plain" });
+    await app.inject({ method: "POST", url: `/api/requests/${id}/documents`, payload: msa.payload, headers: { ...leo, ...msa.headers } });
+    expect((await app.inject({ method: "GET", url: `/api/requests/${id}/redline`, headers: dana })).statusCode).toBe(403);
+    const res = await app.inject({ method: "GET", url: `/api/requests/${id}/redline`, headers: leo });
+    expect(res.statusCode).toBe(200);
+    expect(res.rawPayload.subarray(0, 2).toString("latin1")).toBe("PK");
+    const { default: JSZip } = await import("jszip");
+    const xml = await (await JSZip.loadAsync(res.rawPayload)).file("word/document.xml")!.async("string");
+    expect(xml).toContain("<w:del ");
+    expect(xml).toContain("<w:ins ");
   });
 });

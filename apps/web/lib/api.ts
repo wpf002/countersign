@@ -44,5 +44,5 @@ export function relative(s: string, now = Date.now()): string {
 export const when = (s: string) => new Date(s).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 export const humanize = (s: string) => s.toLowerCase().replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
-const EVIDENCE: Record<string, string> = { MSA: "MSA", DPA: "DPA", SOC2: "SOC 2", ISO27001: "ISO 27001", QUESTIONNAIRE: "Questionnaire", PENTEST: "Pen Test", INSURANCE: "Insurance Certificate", BCP: "Business Continuity Plan", OTHER: "Other" };
+const EVIDENCE: Record<string, string> = { MSA: "MSA", DPA: "DPA", SOC2: "SOC 2", ISO27001: "ISO 27001", QUESTIONNAIRE: "Questionnaire", PENTEST: "Pen Test", INSURANCE: "Insurance Certificate", BCP: "Business Continuity Plan", BRIDGE_LETTER: "Bridge Letter", OTHER: "Other" };
 export const evidence = (t: string) => EVIDENCE[t] ?? humanize(t);

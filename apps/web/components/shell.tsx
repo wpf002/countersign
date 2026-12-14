@@ -43,8 +43,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const items = NAV.filter((n) => !n.reviewerOnly || isReviewer(me));
   return (
     <div className="shell">
+      <a href="#content" className="skip-link">
+        Skip To Content
+      </a>
       <Sidebar me={me} items={items} path={path} openPalette={() => setPaletteOpen(true)} />
-      <div className="main">
+      <div className="main" id="content" tabIndex={-1}>
         <div className="mobile-bar">
           <Link href="/" className="brand" aria-label="Countersign home">
             <SealMark />

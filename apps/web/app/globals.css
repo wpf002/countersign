@@ -9,6 +9,7 @@
   --surface-3: #efe9dc;
   --border: #e2dacb;
   --border-strong: #c9bfab;
+  --control-border: #877c6a;
   --text: #1d1915;
   --text-2: #463f37;
   --text-muted: #6c6357;
@@ -57,6 +58,7 @@
     --surface-3: #24211e;
     --border: #2d2925;
     --border-strong: #423c35;
+    --control-border: #776d60;
     --text: #ede6da;
     --text-2: #cfc6b8;
     --text-muted: #9c9285;
@@ -176,6 +178,7 @@ tr.rowlink:hover td { background: var(--surface-2); }
 tr.rowlink a.cover { text-decoration: none; }
 tr.rowlink a.cover::after { content: ""; position: absolute; inset: 0; }
 tr.rowlink a.cover:focus-visible { outline: none; }
+tr.rowlink .btn { position: relative; z-index: 1; }
 tr.rowlink:has(a.cover:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
 .table-wrap { overflow-x: auto; }
 .vendor-cell { display: flex; align-items: center; gap: var(--s-3); }
@@ -232,6 +235,16 @@ tr.rowlink:has(a.cover:focus-visible) { outline: 2px solid var(--focus); outline
 @keyframes pulse { 50% { transform: scale(0.95); } }
 .btn-group { display: flex; gap: var(--s-2); flex-wrap: wrap; }
 .btn-group .btn.danger { margin-inline-end: var(--s-4); }
+.risk-label { font-weight: 600; }
+.risk-label.ok { color: var(--ok); }
+.risk-label.wait { color: var(--wait); }
+.risk-label.risk { color: var(--risk); }
+.skip-link { position: absolute; left: var(--s-4); top: var(--s-3); z-index: 100; padding: var(--s-2) var(--s-4); border-radius: var(--r-sm); background: var(--accent); color: var(--accent-fg); font-weight: 600; text-decoration: none; transform: translateY(-200%); }
+.skip-link:focus-visible { transform: none; }
+.main:focus { outline: none; }
+@media (pointer: coarse) {
+  .btn, .btn.sm, .filters button, .segmented label, .nav a, .tab, .search-btn { min-height: 44px; }
+}
 
 /* Forms */
 .field { display: flex; flex-direction: column; gap: var(--s-2); }
@@ -239,7 +252,7 @@ tr.rowlink:has(a.cover:focus-visible) { outline: 2px solid var(--focus); outline
 .field .hint { font-weight: 400; color: var(--text-muted); font-size: 12px; }
 .field .error { color: var(--risk); font-size: 12px; }
 input[type="text"], input[type="email"], input[type="number"], input[type="date"], input[type="search"], select, textarea {
-  font: inherit; color: var(--text); background-color: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-sm); min-height: 40px; padding: var(--s-2) var(--s-3); width: 100%; transition: border-color 150ms, box-shadow 150ms;
+  font: inherit; color: var(--text); background-color: var(--surface); border: 1px solid var(--control-border); border-radius: var(--r-sm); min-height: 40px; padding: var(--s-2) var(--s-3); width: 100%; transition: border-color 150ms, box-shadow 150ms;
 }
 textarea { min-height: 88px; resize: vertical; line-height: 1.5; }
 input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 0.8; }
@@ -259,10 +272,10 @@ select {
 
 /* Option chips: real inputs, visually hidden, so keyboard and screen readers work */
 .chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.chip { position: relative; display: inline-flex; align-items: center; gap: var(--s-2); min-height: 40px; padding: 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface); cursor: pointer; user-select: none; transition: border-color 150ms, background 150ms, box-shadow 150ms; }
+.chip { position: relative; display: inline-flex; align-items: center; gap: var(--s-2); min-height: 40px; padding: 0 var(--s-3); border: 1px solid var(--control-border); border-radius: var(--r-sm); background: var(--surface); cursor: pointer; user-select: none; transition: border-color 150ms, background 150ms, box-shadow 150ms; }
 .chip input { position: absolute; opacity: 0; pointer-events: none; }
 .chip:hover { border-color: var(--text-muted); }
-.chip .tick { width: 16px; height: 16px; flex: none; border-radius: 4px; border: 1.5px solid var(--border-strong); display: grid; place-items: center; transition: background 150ms, border-color 150ms; }
+.chip .tick { width: 16px; height: 16px; flex: none; border-radius: 4px; border: 1.5px solid var(--control-border); display: grid; place-items: center; transition: background 150ms, border-color 150ms; }
 .chip.radio .tick { border-radius: 50%; }
 .chip .tick svg { opacity: 0; transform: scale(0.6); transition: opacity 150ms, transform 200ms var(--ease); }
 .chip.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 500; }
@@ -279,7 +292,7 @@ select {
 .segmented label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
 .switch { display: flex; align-items: center; gap: var(--s-3); cursor: pointer; min-height: 40px; }
 .switch input { position: absolute; opacity: 0; pointer-events: none; }
-.switch .track { width: 36px; height: 20px; flex: none; border-radius: 999px; background: var(--border-strong); position: relative; transition: background 200ms; }
+.switch .track { width: 36px; height: 20px; flex: none; border-radius: 999px; background: var(--control-border); position: relative; transition: background 200ms; }
 .switch .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); box-shadow: var(--shadow-1); transition: transform 200ms var(--ease); }
 .switch input:checked + .track { background: var(--accent); }
 .switch input:checked + .track::after { transform: translateX(16px); }

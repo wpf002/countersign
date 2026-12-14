@@ -5,14 +5,15 @@ import { use, useCallback, useEffect, useState } from "react";
 import { api, days, humanize, usd, when } from "@/lib/api";
 import type { RequestDetail } from "@/lib/types";
 import { Icon } from "@/components/icons";
-import { Banner, Modal, Monogram, Skeleton, StatusBadge, TierMark, useToast } from "@/components/primitives";
+import { Banner, Monogram, Skeleton, StatusBadge, TierMark, useToast } from "@/components/primitives";
+import { HeaderActions } from "@/components/request/actions";
 import { Findings } from "@/components/request/findings";
 import { Cycle, Evidence, Exceptions, Gate, Reasons, VendorContact } from "@/components/request/rail";
 import { DocumentReader } from "@/components/request/reader";
 import { Activity, Questionnaire, RequesterView } from "@/components/request/record";
 import { Reviews } from "@/components/request/reviews";
 import { DAY_MS, effectiveOutcome } from "@/components/request/shared";
-import { canDecide, isReviewer, useRequireLogin } from "@/components/session";
+import { isReviewer, useRequireLogin } from "@/components/session";
 
 type Tab = "findings" | "documents" | "questionnaire" | "activity";
 
@@ -68,7 +69,6 @@ export default function RequestPage({ params }: { params: Promise<{ id: string }
 
   const reviewer = isReviewer(me);
   const open = r.status === "IN_REVIEW";
-  const decider = open && canDecide(me);
   const flagged = r.findings.filter((f) => f.status === "OPEN" && effectiveOutcome(f) !== "ACCEPTABLE").length;
   const panel = { r, me, open, act, setModal };
   const showInDocument = (fid: string) => {
@@ -110,41 +110,12 @@ export default function RequestPage({ params }: { params: Promise<{ id: string }
             </div>
           </div>
         </div>
-        <div className="btn-group noprint">
-          {reviewer && (
-            <Link href={`/requests/${r.id}/package`} className="btn">
-              <Icon name="file" />
-              Package
-            </Link>
-          )}
-          {decider && (
-            <>
-              <button
-                className="btn danger"
-                onClick={() =>
-                  setModal(<RejectForm close={() => setModal(null)} onDone={(note) => act(() => api(`/requests/${r.id}/decision`, { method: "POST", json: { decision: "REJECTED", note } }), "Rejected")} />)
-                }
-              >
-                Reject
-              </button>
-              <button
-                className="btn approve"
-                disabled={!r.gate.ready}
-                aria-describedby={r.gate.ready ? undefined : "gate-title"}
-                title={r.gate.ready ? undefined : r.gate.blockers.slice(0, 3).join(" · ")}
-                onClick={() => act(() => api(`/requests/${r.id}/decision`, { method: "POST", json: { decision: "APPROVED" } }), "Approved. Requester notified.")}
-              >
-                <Icon name="check" />
-                Approve Vendor
-              </button>
-            </>
-          )}
-        </div>
+        <HeaderActions {...panel} />
       </header>
 
       {!open && (
         <div style={{ marginBottom: 24 }}>
-          <Banner tone={r.status === "APPROVED" ? "ok" : "bad"}>
+          <Banner tone={r.status === "APPROVED" ? "ok" : r.status === "WITHDRAWN" ? "warn" : "bad"}>
             <span className="strong">{humanize(r.status)}</span>
             {r.closedAt && ` ${when(r.closedAt)}`} · {days(r.cycle.elapsedMs / DAY_MS)} total
             {r.decisionNote && <p className="small">{r.decisionNote}</p>}
@@ -189,31 +160,5 @@ export default function RequestPage({ params }: { params: Promise<{ id: string }
       </div>
       {modal}
     </main>
-  );
-}
-
-function RejectForm({ close, onDone }: { close: () => void; onDone: (note: string) => void }) {
-  const [n, setN] = useState("");
-  return (
-    <Modal
-      title="Reject Request"
-      onClose={close}
-      footer={
-        <>
-          <button className="btn" onClick={close}>
-            Cancel
-          </button>
-          <button className="btn primary" disabled={!n.trim()} onClick={() => onDone(n)}>
-            Reject
-          </button>
-        </>
-      }
-    >
-      <div className="field">
-        <label htmlFor="reject-note">Reason</label>
-        <textarea id="reject-note" value={n} onChange={(e) => setN(e.target.value)} placeholder="e.g. Duplicates an approved vendor" />
-        <span className="hint">The requester sees this.</span>
-      </div>
-    </Modal>
   );
 }

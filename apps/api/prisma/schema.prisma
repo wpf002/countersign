@@ -63,6 +63,7 @@ enum EvidenceType {
   PENTEST
   INSURANCE
   BCP
+  BRIDGE_LETTER
   OTHER
 }
 

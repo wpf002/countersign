@@ -2,7 +2,7 @@
 
 Vendor approvals with legal, security and privacy review in one place. A requester fills in a five-minute intake. Countersign tiers the vendor, opens the reviews in parallel, reviews the MSA against your playbook, reads the SOC 2, cross-checks the vendor's questionnaire, and produces an approval package with citations, exceptions and a reassessment date. Every finding is a recommendation. A named person makes every decision.
 
-This repo is the PoC. Its job is to prove or kill one claim: **centralized intake, risk-based routing and assisted legal/security review cut time-to-approve without missing more risk.**
+This is v1.0. Roadmap, research and UX review are in [docs/](docs/roadmap.md). Its job in the pilot is to prove or kill one claim: **centralized intake, risk-based routing and assisted legal/security review cut time-to-approve without missing more risk.**
 
 ## Where It Sits
 
@@ -11,7 +11,7 @@ This repo is the PoC. Its job is to prove or kill one claim: **centralized intak
 | Core job | Intake-to-procure orchestration | SaaS price benchmarks and negotiation | The legal + security + privacy review itself |
 | Price (buyer-reported) | ~$27k–$215k/yr, median ~$80–89k | ~$36k–$120k/yr | – |
 | MSA review vs. playbook | Playbook comparison + redlines (2026) | Service-led | Clause-by-clause with verbatim citations and fallback language |
-| SOC 2 reading | TPRM risk review (2026) | Collects it | Extracts period, type, opinion, exceptions; flags stale, Type I, qualified |
+| SOC 2 reading | TPRM risk review (2026) | Collects it | Period, type, opinion, exceptions, each CUEC, carve-outs, bridge letters |
 | Questionnaire cross-check | Intake discrepancy flags | No | Flags YES answers the SOC 2 contradicts |
 | Cycle time split | Total | Total | Active review / internal queue / vendor wait / final sign-off |
 
@@ -49,8 +49,10 @@ Sign in at `/login` as any seeded person (demo auth; swap for SSO before real da
 5. **Eve (Executive)** → only she can accept a Critical finding, and her sign-off waits for every other review.
 6. **Priya (Procurement)** → Approve Vendor unlocks only when the gate is clear. Then open the Approval Package (print to PDF or download Markdown).
 7. **Metrics** → live vs. baseline by tier, where time goes, kill criteria, and gold-set + live reviewer agreement.
-8. **Vendors** → every vendor's standing (In Review, Current, Due Soon, Overdue) with reassessment dates and the next evidence expiry.
+8. **Vendors** → every vendor's standing, residual risk, reassessment date and next evidence expiry. Priya can Reassess a vendor in one click or Export CSV.
 9. **Documents tab** on any request → the extracted text with every finding highlighted in place.
+10. **Leo** → Brightline HR → Redline downloads a Word file with the playbook changes as tracked changes.
+11. **Dana** → Withdraw any open request she raised.
 
 Press ⌘K anywhere to jump to a page or request.
 
@@ -109,4 +111,4 @@ Every task status change is an event. Elapsed time is split into one bucket per 
 
 ## Not Built Yet
 
-Tracked-changes `.docx` redlines, CUEC and bridge-letter extraction from SOC 2s, trust-center import, ERP/CLM sync (approvals export as a Jira-shaped ticket instead), OCR for scanned PDFs, a worker to send queued emails, multi-tenant isolation.
+Trust-center import, SIG/CAIQ mapping, live email/Slack delivery, ERP/CLM sync (approvals export as a Jira-shaped ticket instead), OCR for scanned PDFs, a worker to send queued emails, multi-tenant isolation.

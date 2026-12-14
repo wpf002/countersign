@@ -7,6 +7,7 @@ import type { ListRow } from "@/lib/types";
 import { Icon } from "@/components/icons";
 import { Empty, Lanes, Monogram, Skeleton, StatusBadge, TierMark } from "@/components/primitives";
 import { isReviewer, useRequireLogin } from "@/components/session";
+import { useUrlParam } from "@/components/use-url-param";
 
 interface Metrics {
   comparison: { tier: string; baseline: { medianDays: number | null }; live: { medianDays: number | null; n: number }; elapsedReduction: number | null }[];
@@ -14,7 +15,8 @@ interface Metrics {
   overdueTasks: number;
 }
 
-type Filter = "open" | "closed" | "all";
+const FILTER_KEYS = ["open", "closed", "all"] as const;
+type Filter = (typeof FILTER_KEYS)[number];
 const FILTERS: [Filter, string][] = [
   ["open", "Open"],
   ["closed", "Closed"],
@@ -27,7 +29,7 @@ export default function Requests() {
   const me = useRequireLogin();
   const [rows, setRows] = useState<ListRow[] | null>(null);
   const [m, setM] = useState<Metrics | null>(null);
-  const [filter, setFilter] = useState<Filter>("open");
+  const [filter, setFilter] = useUrlParam<Filter>("show", FILTER_KEYS, "open");
 
   useEffect(() => {
     if (!me) return;

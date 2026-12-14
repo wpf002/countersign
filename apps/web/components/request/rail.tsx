@@ -11,6 +11,12 @@ import { DAY_MS, effectiveOutcome, type PanelProps } from "./shared";
 const RING_RADIUS = 18;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
+const RISK_TONE: Record<RequestDetail["residualRisk"], string> = { LOW: "ok", MODERATE: "wait", HIGH: "risk" };
+
+export function RiskLabel({ risk }: { risk: RequestDetail["residualRisk"] }) {
+  return <span className={`risk-label ${RISK_TONE[risk]}`}>{humanize(risk)}</span>;
+}
+
 export function Gate({ r }: { r: RequestDetail }) {
   const done = r.tasks.filter((t) => t.status === "DONE" && t.decision !== "REJECTED").length;
   const escalations = r.findings.filter((f) => f.status === "OPEN" && effectiveOutcome(f) === "ESCALATE").length;
@@ -29,7 +35,7 @@ export function Gate({ r }: { r: RequestDetail }) {
             {headline}
           </h2>
           <div className="muted small tnum">
-            {cleared} of {steps} cleared
+            {cleared} of {steps} cleared · <RiskLabel risk={r.residualRisk} /> Risk
           </div>
         </div>
       </div>
@@ -101,7 +107,7 @@ export function Cycle({ r }: { r: RequestDetail }) {
   );
 }
 
-const UPLOAD_TYPES = ["MSA", "DPA", "SOC2", "ISO27001", "PENTEST", "INSURANCE", "BCP", "OTHER"];
+const UPLOAD_TYPES = ["MSA", "DPA", "SOC2", "BRIDGE_LETTER", "ISO27001", "PENTEST", "INSURANCE", "BCP", "OTHER"];
 
 export function Evidence({ r, me, open, act }: Omit<PanelProps, "setModal">) {
   const docs = r.documents.filter((d) => d.current);

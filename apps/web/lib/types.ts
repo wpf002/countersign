@@ -52,8 +52,11 @@ export interface Task {
   reviewer: { name: string } | null;
 }
 
+export type ResidualRisk = "LOW" | "MODERATE" | "HIGH";
+
 export interface RequestDetail {
   id: string;
+  requesterId: string;
   reference: string;
   status: string;
   tier: Tier;
@@ -89,6 +92,7 @@ export interface RequestDetail {
   invites: { id: string; email: string; expiresAt: string; lastUsedAt: string | null; createdAt: string }[];
   audit: { id: string; actor: string; action: string; at: string; detail: unknown }[];
   gate: { ready: boolean; blockers: string[]; rejected: boolean };
+  residualRisk: ResidualRisk;
   cycle: { elapsedMs: number; buckets: Record<"INTERNAL_QUEUE" | "ACTIVE_REVIEW" | "VENDOR_WAIT" | "APPROVAL_QUEUE", number> };
 }
 
@@ -104,4 +108,5 @@ export interface VendorRow {
   reassessBy: string | null;
   daysUntilReassess: number | null;
   nextEvidenceExpiry: string | null;
+  residualRisk: ResidualRisk;
 }

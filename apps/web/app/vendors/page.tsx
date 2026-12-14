@@ -1,11 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, date } from "@/lib/api";
-import type { VendorRow, VendorStanding } from "@/lib/types";
-import { Empty, Monogram, Skeleton, TierMark } from "@/components/primitives";
+import type { Me, VendorRow, VendorStanding } from "@/lib/types";
+import { Icon } from "@/components/icons";
+import { Empty, Monogram, Skeleton, TierMark, useToast } from "@/components/primitives";
+import { RiskLabel } from "@/components/request/rail";
 import { useRequireLogin } from "@/components/session";
+import { useUrlParam } from "@/components/use-url-param";
 
 const STANDING: Record<VendorStanding, [string, string]> = {
   CURRENT: ["b-ok", "Current"],
@@ -16,7 +20,9 @@ const STANDING: Record<VendorStanding, [string, string]> = {
   WITHDRAWN: ["b-neutral", "Withdrawn"],
 };
 
-type Filter = "all" | "attention" | "approved";
+const FILTER_KEYS = ["all", "attention", "approved"] as const;
+type Filter = (typeof FILTER_KEYS)[number];
+const LIFECYCLE_ROLES = ["PROCUREMENT", "ADMIN"];
 const FILTERS: [Filter, string][] = [
   ["all", "All"],
   ["attention", "Needs Reassessment"],
@@ -28,9 +34,16 @@ const matches = (v: VendorRow, f: Filter) =>
 export default function Vendors() {
   const me = useRequireLogin();
   const [rows, setRows] = useState<VendorRow[] | null>(null);
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useUrlParam<Filter>("show", FILTER_KEYS, "all");
+  const [loadError, setLoadError] = useState("");
   useEffect(() => {
-    if (me) api<VendorRow[]>("/vendors").then(setRows).catch(() => setRows([]));
+    if (!me) return;
+    api<VendorRow[]>("/vendors")
+      .then(setRows)
+      .catch((e: Error) => {
+        setLoadError(e.message);
+        setRows([]);
+      });
   }, [me]);
   if (!me) return null;
   const shown = (rows ?? []).filter((v) => matches(v, filter));
@@ -40,6 +53,10 @@ export default function Vendors() {
     <main className="page">
       <div className="page-head">
         <h1>Vendors</h1>
+        <a href="/api/vendors/export" className="btn" download>
+          <Icon name="download" />
+          Export CSV
+        </a>
       </div>
       <section className="card">
         <div className="card-head">
@@ -56,7 +73,7 @@ export default function Vendors() {
         {rows === null ? (
           <Skeleton />
         ) : shown.length === 0 ? (
-          <Empty icon="building" title={filter === "attention" ? "Nothing Due" : "No Vendors Yet"}>
+          <Empty icon="building" title={loadError || (filter === "attention" ? "Nothing Due" : "No Vendors Yet")}>
             <Link href="/requests/new" className="btn primary">
               New Request
             </Link>
@@ -69,14 +86,18 @@ export default function Vendors() {
                   <th>Vendor</th>
                   <th>Tier</th>
                   <th>Standing</th>
+                  <th>Risk</th>
                   <th className="num">Reassess By</th>
                   <th className="num">Next Evidence Expiry</th>
                   <th className="num">Requests</th>
+                  <th>
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {shown.map((v) => (
-                  <VendorRowView key={v.id} vendor={v} />
+                  <VendorRowView key={v.id} vendor={v} me={me} />
                 ))}
               </tbody>
             </table>
@@ -87,8 +108,23 @@ export default function Vendors() {
   );
 }
 
-function VendorRowView({ vendor: v }: { vendor: VendorRow }) {
+function VendorRowView({ vendor: v, me }: { vendor: VendorRow; me: Me }) {
   const [cls, label] = STANDING[v.standing];
+  const router = useRouter();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const canReassess = LIFECYCLE_ROLES.includes(me.role) && v.standing !== "IN_REVIEW";
+  const reassess = async () => {
+    setBusy(true);
+    try {
+      const created = await api<{ id: string }>(`/vendors/${v.id}/reassess`, { method: "POST" });
+      toast(`Reassessment opened for ${v.name}`);
+      router.push(`/requests/${created.id}`);
+    } catch (e) {
+      toast((e as Error).message, true);
+      setBusy(false);
+    }
+  };
   return (
     <tr className="rowlink">
       <td>
@@ -111,6 +147,9 @@ function VendorRowView({ vendor: v }: { vendor: VendorRow }) {
       <td>
         <span className={`badge ${cls}`}>{label}</span>
       </td>
+      <td>
+        <RiskLabel risk={v.residualRisk} />
+      </td>
       <td className="num">
         {v.reassessBy ? (
           <>
@@ -125,6 +164,13 @@ function VendorRowView({ vendor: v }: { vendor: VendorRow }) {
       </td>
       <td className="num">{v.nextEvidenceExpiry ? date(v.nextEvidenceExpiry) : <span className="muted">–</span>}</td>
       <td className="num">{v.requestCount}</td>
+      <td className="num">
+        {canReassess && (
+          <button className="btn sm" onClick={reassess} disabled={busy} aria-busy={busy} aria-label={`Reassess ${v.name}`}>
+            Reassess
+          </button>
+        )}
+      </td>
     </tr>
   );
 }

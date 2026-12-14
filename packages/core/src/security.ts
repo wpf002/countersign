@@ -49,7 +49,9 @@ export interface Soc2Facts {
   qualified: boolean;
   exceptions: { text: string; citation: Citation }[];
   subserviceOrgs: string[];
-  cuecCount: number;
+  /** subservice controls were excluded from testing (carve-out method) */
+  carveOut: boolean;
+  cuecs: { text: string; citation: Citation }[];
   citations: Record<string, Citation>;
 }
 
@@ -61,6 +63,16 @@ function toIso(s: string): string | null {
   if (Number.isNaN(d.getTime())) return null;
   return d.toISOString().slice(0, 10);
 }
+
+const SUBSERVICE_NAMES = /\b(Amazon Web Services|AWS|Microsoft Azure|Azure|Google Cloud(?: Platform)?|GCP|Snowflake|Cloudflare|Equinix|Okta|Stripe|Twilio|MongoDB)\b/g;
+const CUEC_MENTION = /complementary user entity controls?|user entit(y|ies) (are|is) responsible|user entity responsibilit/i;
+const MIN_CUEC_WORDS = 6;
+const MAX_RATIONALE_CHARS = 200;
+/** Gap after the audit period that a bridge letter can cover; older reports need a new audit. */
+const BRIDGE_MIN_DAYS = 90;
+const STALE_DAYS = 365;
+
+const clip = (t: string) => (t.length > MAX_RATIONALE_CHARS ? t.slice(0, MAX_RATIONALE_CHARS - 3) + "..." : t);
 
 /** Pulls the facts reviewers actually check from SOC 2 report text. */
 export function extractSoc2(text: string): Soc2Facts {
@@ -106,15 +118,21 @@ export function extractSoc2(text: string): Soc2Facts {
     .map((s) => ({ text: s.text, citation: cite(s, text) }));
 
   const subservice = new Set<string>();
+  let carveOut = false;
   for (const s of sentences) {
-    if (/subservice organi[sz]ation|carve-out method|inclusive method/i.test(s.text)) {
-      for (const m of s.text.matchAll(/\b(Amazon Web Services|AWS|Microsoft Azure|Azure|Google Cloud(?: Platform)?|GCP|Snowflake|Cloudflare|Equinix|Okta|Stripe|Twilio|MongoDB)\b/g))
-        subservice.add(m[1]!);
+    if (/subservice organi[sz]ation|carve-out method|carved out|inclusive method/i.test(s.text)) {
+      if (/carve-out|carved out/i.test(s.text)) {
+        carveOut = true;
+        citations.carveOut ??= cite(s, text);
+      }
+      for (const m of s.text.matchAll(SUBSERVICE_NAMES)) subservice.add(m[1]!);
     }
   }
-  const cuecCount = sentences.filter((s) => /complementary user entity controls?|user entity responsibilit/i.test(s.text)).length;
+  const cuecs = sentences
+    .filter((s) => !s.isHeading && s.text.split(/\s+/).length >= MIN_CUEC_WORDS && (CUEC_MENTION.test(s.text) || CUEC_MENTION.test(s.heading)))
+    .map((s) => ({ text: s.text, citation: cite(s, text) }));
 
-  return { reportType, periodStart, periodEnd, qualified: !!qualS, exceptions, subserviceOrgs: [...subservice], cuecCount, citations };
+  return { reportType, periodStart, periodEnd, qualified: !!qualS, exceptions, subserviceOrgs: [...subservice], carveOut, cuecs, citations };
 }
 
 export interface EvidenceItem {
@@ -154,6 +172,13 @@ const f = (key: string, title: string, outcome: Finding["outcome"], severity: Se
   confidence,
 });
 
+function bridgeFinding(evidence: EvidenceItem[], ageDays: number, now: number, citation: Citation | null): Finding {
+  const letter = evidence.find((e) => e.type === "BRIDGE_LETTER" && (!e.expiresAt || new Date(e.expiresAt).getTime() >= now));
+  if (letter)
+    return f("SOC2_BRIDGE", "Bridge letter on file", "ACCEPTABLE", "INFO", `${letter.name} covers the ${ageDays}-day gap. It's a management assertion, not audited.`, citation, 0.85);
+  return f("SOC2_BRIDGE", "Bridge letter needed", "FALLBACK", "LOW", `Period ended ${ageDays} days ago. Request a bridge letter covering the gap.`, citation);
+}
+
 export function reviewSecurity(input: SecurityReviewInput): SecurityReview {
   const now = new Date(input.asOf ?? new Date().toISOString().slice(0, 10)).getTime();
   const findings: Finding[] = [];
@@ -179,16 +204,17 @@ export function reviewSecurity(input: SecurityReviewInput): SecurityReview {
       findings.push(f("SOC2_TYPE_I", "SOC 2 is Type I only", "FALLBACK", "MEDIUM", "Type I tests design only, not operating effectiveness.", soc2.citations.reportType ?? null));
     if (soc2.periodEnd) {
       const age = Math.floor((now - new Date(soc2.periodEnd).getTime()) / DAY);
-      if (age > 365) findings.push(f("SOC2_STALE", "SOC 2 report is stale", "ESCALATE", "HIGH", `Period ended ${soc2.periodEnd}, ${age} days ago. Request the current report.`, soc2.citations.period ?? null));
-      else if (age > 90) findings.push(f("SOC2_BRIDGE", "Bridge letter needed", "FALLBACK", "LOW", `Period ended ${age} days ago. Request a bridge letter covering the gap.`, soc2.citations.period ?? null));
+      if (age > STALE_DAYS) findings.push(f("SOC2_STALE", "SOC 2 report is stale", "ESCALATE", "HIGH", `Period ended ${soc2.periodEnd}, ${age} days ago. Request the current report.`, soc2.citations.period ?? null));
+      else if (age > BRIDGE_MIN_DAYS) findings.push(bridgeFinding(input.evidence, age, now, soc2.citations.period ?? null));
     } else {
       findings.push(f("SOC2_PERIOD_UNKNOWN", "SOC 2 period not found", "FALLBACK", "MEDIUM", "Couldn't find the audit period. Check the report manually.", null, 0.5));
     }
     if (soc2.qualified) findings.push(f("SOC2_QUALIFIED", "Qualified auditor opinion", "ESCALATE", "CRITICAL", "Auditor issued a qualified or adverse opinion.", soc2.citations.qualified ?? null));
-    soc2.exceptions.forEach((ex, i) =>
-      findings.push(f(`SOC2_EXCEPTION:${i}`, "SOC 2 exception noted", "FALLBACK", "MEDIUM", ex.text.length > 200 ? ex.text.slice(0, 197) + "..." : ex.text, ex.citation)),
-    );
-    if (soc2.cuecCount) findings.push(f("SOC2_CUECS", "Complementary user entity controls", "ACCEPTABLE", "INFO", `${soc2.cuecCount} CUEC references. Confirm we operate them.`, null, 0.8));
+    soc2.exceptions.forEach((ex, i) => findings.push(f(`SOC2_EXCEPTION:${i}`, "SOC 2 exception noted", "FALLBACK", "MEDIUM", clip(ex.text), ex.citation)));
+    if (soc2.carveOut)
+      for (const org of soc2.subserviceOrgs)
+        findings.push(f(`SOC2_CARVE_OUT:${org}`, `Carved out: ${org}`, "FALLBACK", "LOW", `${org}'s controls weren't tested in this report. Get ${org}'s own SOC 2 Type II or confirm it on file.`, soc2.citations.carveOut ?? null, 0.85));
+    soc2.cuecs.forEach((c, i) => findings.push(f(`SOC2_CUEC:${i}`, "User entity control to confirm", "FALLBACK", "LOW", `Name the internal owner who operates this. ${clip(c.text)}`, c.citation, 0.8)));
   }
 
   // ---- questionnaire gaps and contradictions

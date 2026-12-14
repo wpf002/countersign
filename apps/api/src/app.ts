@@ -8,6 +8,7 @@ import { z } from "zod";
 import type { Db, User } from "./db.js";
 import type { Env } from "./env.js";
 import { MAX_UPLOAD_BYTES, extractText, mimeFor, sha256, sniff } from "./lib/extract.js";
+import * as lifecycle from "./lifecycle.js";
 import * as svc from "./service.js";
 
 declare module "fastify" {
@@ -132,6 +133,12 @@ export async function buildApp(opts: AppOptions) {
   });
   app.get("/api/queue", async (req) => svc.queueFor(ctx, auth(req)));
   app.get("/api/vendors", async (req) => svc.listVendors(ctx, auth(req)));
+  app.get("/api/vendors/export", async (req, reply) => {
+    const csv = await lifecycle.vendorsCsv(ctx, auth(req));
+    reply.header("content-type", "text/csv; charset=utf-8").header("content-disposition", 'attachment; filename="vendors.csv"');
+    return csv;
+  });
+  app.post("/api/vendors/:id/reassess", async (req, reply) => reply.code(201).send(await lifecycle.startReassessment(ctx, auth(req), idParam(req))));
 
   app.post("/api/tasks/:id/start", async (req) => {
     await svc.transitionTask(ctx, auth(req), idParam(req), { kind: "start" });
@@ -221,6 +228,16 @@ export async function buildApp(opts: AppOptions) {
     const b = z.object({ decision: z.enum(["APPROVED", "REJECTED"]), note: z.string().max(2000).optional() }).parse(req.body);
     await svc.decide(ctx, auth(req), idParam(req), b);
     return { ok: true };
+  });
+  app.post("/api/requests/:id/withdraw", async (req) => {
+    const b = z.object({ note: z.string().max(2000).optional() }).strict().parse(req.body ?? {});
+    await lifecycle.withdrawRequest(ctx, auth(req), idParam(req), b.note);
+    return { ok: true };
+  });
+  app.get("/api/requests/:id/redline", async (req, reply) => {
+    const { filename, buffer } = await lifecycle.redlineDocx(ctx, auth(req), idParam(req));
+    reply.header("content-type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document").header("content-disposition", `attachment; filename="${filename}"`);
+    return reply.send(buffer);
   });
   app.get("/api/requests/:id/package", async (req, reply) => {
     const u = auth(req);

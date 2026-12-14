@@ -1,0 +1,45 @@
+# Roadmap
+
+Research behind each item: [product-research.md](product-research.md), [market-analysis.md](market-analysis.md), [ux-review.md](ux-review.md).
+
+## v1.0 (Built)
+
+| Area | Shipped |
+|---|---|
+| Intake and routing | Five-minute intake, policy-versioned tiers with reasons, parallel reviews with SLAs and reminders, random Fast Lane sampling |
+| Legal | 16-clause MSA playbook, verbatim citations, playbook language, AI second opinion kept only on disagreement, Word redline with tracked changes |
+| Security | SOC 2 type, period, opinion and exceptions. One finding per CUEC and per carved-out subservice org. Bridge letters accepted as management assertions. Questionnaire contradictions. |
+| Vendor loop | Token portal, tier-sized questionnaire, uploads, Q&A, vendor-wait tracking |
+| Decision | Approval gate, executive-only critical acceptance, exceptions capped at 12 months, reject, withdraw, approval package (print, Markdown, Jira-shaped ticket) |
+| Vendor lifecycle | Registry with standing, residual risk, reassess-by date, next evidence expiry, one-click reassessment, CSV export |
+| Measurement | Cycle time by cause, baseline comparison by tier, kill criteria, gold-set and live reviewer agreement |
+| UI | Design system, ⌘K palette, document reader with highlighted findings, WCAG 2.2 AA fixes (skip link, control contrast, touch targets), URL-persisted filters |
+
+Verified with core unit tests, API integration tests against Postgres, a production web build, and browser checks of each flow.
+
+## v1.1 (Pilot Readiness)
+
+Needed before a design partner's real contracts go in.
+
+1. SSO (OIDC) through Auth.js, replacing demo sign-in.
+2. File bytes in encrypted object storage behind short-lived signed URLs.
+3. Outbox worker delivering email and Slack, with retries and a dead-letter view.
+4. In-app notification tray.
+5. Optimistic finding actions with rollback.
+6. Card rows for tables under 640px.
+7. OCR for scanned PDFs.
+
+## v1.2 (Match The Leaders)
+
+1. SIG Lite and CAIQ question mapping, so vendors can reuse existing answers.
+2. Trust-center import (SafeBase, Whistic profiles) to skip re-uploads.
+3. Live Zip and ServiceNow sync in place of the ticket payload.
+4. Saved views and column choice on Vendors.
+5. Playbook editor for legal, with versioning and the eval re-run on change.
+
+## v2.0 (Exceed)
+
+1. Outside-in signals (ratings feed or own scan) attached to the vendor record between reassessments.
+2. Evidence-expiry automation: request the new SOC 2 from the vendor before the old one lapses.
+3. Multi-tenant isolation and per-tenant policy.
+4. Benchmarks across tenants: median cycle time by tier and clause acceptance rates.

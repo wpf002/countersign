@@ -15,6 +15,8 @@ import {
   packageMarkdown,
   parseAiFindings,
   reassessDate,
+  toCsv,
+  redlineEntries,
   reviewContract,
   reviewSecurity,
   selectedForSampling,
@@ -155,6 +157,33 @@ describe("security review", () => {
     });
     const keys = r.findings.map((f) => f.key);
     expect(keys).toEqual(expect.arrayContaining(["SOC2_TYPE_I", "SOC2_STALE", "SOC2_QUALIFIED", "EVIDENCE_MISSING:QUESTIONNAIRE", "EVIDENCE_MISSING:PENTEST"]));
+  });
+  it("lists each CUEC and carved-out subservice org with citations", () => {
+    const text = fx("soc2-northwind.txt");
+    const s = extractSoc2(text);
+    expect(s.carveOut).toBe(true);
+    expect(s.cuecs).toHaveLength(1);
+    expect(s.cuecs[0]!.text).toMatch(/user provisioning/);
+    expect(text.slice(s.cuecs[0]!.citation.start, s.cuecs[0]!.citation.end)).toBe(s.cuecs[0]!.citation.quote);
+    const r = reviewSecurity({ tier: "STANDARD", asOf: "2026-10-15", requiredEvidence: ["SOC2"], evidence: [{ type: "SOC2", name: "s", text }], answers: [] });
+    const byKey = Object.fromEntries(r.findings.map((f) => [f.key, f]));
+    expect(byKey["SOC2_CARVE_OUT:Amazon Web Services"]?.outcome).toBe("FALLBACK");
+    expect(byKey["SOC2_CUEC:0"]?.citation?.quote).toMatch(/complementary user entity controls/);
+  });
+  it("clears the bridge gap with a current bridge letter and keeps stale reports escalated", () => {
+    const base = { tier: "STANDARD" as const, requiredEvidence: ["SOC2" as const], answers: [] };
+    const soc = { type: "SOC2" as const, name: "s", text: fx("soc2-northwind.txt") };
+    const letter = { type: "BRIDGE_LETTER" as const, name: "bridge.pdf", expiresAt: "2027-03-31" };
+    const without = reviewSecurity({ ...base, asOf: "2027-01-15", evidence: [soc] }).findings.find((f) => f.key === "SOC2_BRIDGE");
+    const covered = reviewSecurity({ ...base, asOf: "2027-01-15", evidence: [soc, letter] }).findings.find((f) => f.key === "SOC2_BRIDGE");
+    const lapsed = reviewSecurity({ ...base, asOf: "2027-05-01", evidence: [soc, letter] }).findings.find((f) => f.key === "SOC2_BRIDGE");
+    const stale = reviewSecurity({ ...base, asOf: "2027-12-01", evidence: [soc, letter] }).findings.map((f) => f.key);
+    expect(without?.outcome).toBe("FALLBACK");
+    expect(covered?.outcome).toBe("ACCEPTABLE");
+    expect(covered?.rationale).toMatch(/management assertion/);
+    expect(lapsed?.outcome).toBe("FALLBACK");
+    expect(stale).toContain("SOC2_STALE");
+    expect(stale).not.toContain("SOC2_BRIDGE");
   });
   it("flags expired evidence", () => {
     const r = reviewSecurity({ tier: "STANDARD", asOf: "2026-12-14", requiredEvidence: ["SOC2"], evidence: [{ type: "SOC2", name: "old", expiresAt: "2026-01-01" }], answers: [] });
@@ -359,5 +388,42 @@ describe("vendor posture", () => {
 
   it("reassessDate keeps the interval when exceptions expire later", () => {
     expect(reassessDate(new Date("2026-01-15T00:00:00Z"), 6, [new Date("2027-01-01T00:00:00Z")]).toISOString().slice(0, 10)).toBe("2026-07-15");
+  });
+});
+
+describe("redline", () => {
+  const finding = (key: string, start: number, end: number, extra: Partial<Parameters<typeof redlineEntries>[0][number]> = {}) => ({
+    key,
+    category: "LEGAL",
+    title: key,
+    outcome: "FALLBACK" as const,
+    status: "OPEN",
+    rationale: "r",
+    suggestion: "Use our cap.",
+    citation: { start, end, quote: `q${start}` },
+    ...extra,
+  });
+  it("keeps open, cited contract findings with playbook language in document order", () => {
+    const out = redlineEntries([
+      finding("LATE", 500, 520),
+      finding("EARLY", 10, 40),
+      finding("DONE", 60, 70, { status: "ACCEPTED" }),
+      finding("FINE", 80, 90, { outcome: "ACCEPTABLE" }),
+      finding("NO_TEXT", 100, 110, { suggestion: null }),
+      finding("SEC", 120, 130, { category: "SECURITY" }),
+    ]);
+    expect(out.map((e) => e.key)).toEqual(["EARLY", "LATE"]);
+    expect(out[0]).toMatchObject({ original: "q10", proposed: "Use our cap." });
+  });
+  it("drops findings whose quote overlaps an earlier one", () => {
+    const out = redlineEntries([finding("A", 10, 50), finding("B", 30, 60), finding("C", 50, 70)]);
+    expect(out.map((e) => e.key)).toEqual(["A", "C"]);
+  });
+});
+
+describe("csv", () => {
+  it("quotes separators and neutralizes formula cells", () => {
+    const out = toCsv(["Name", "Note"], [["Acme, Inc.", 'Said "hi"'], ["=HYPERLINK(1)", null], [-3, "@sum"]]);
+    expect(out).toBe('Name,Note\r\n"Acme, Inc.","Said ""hi"""\r\n\'=HYPERLINK(1),\r\n-3,\'@sum\r\n');
   });
 });

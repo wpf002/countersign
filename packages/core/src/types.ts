@@ -32,6 +32,7 @@ export const EVIDENCE_TYPES = [
   "PENTEST",
   "INSURANCE",
   "BCP",
+  "BRIDGE_LETTER",
   "OTHER",
 ] as const;
 export type EvidenceType = (typeof EVIDENCE_TYPES)[number];
