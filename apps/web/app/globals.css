@@ -532,3 +532,17 @@ blockquote.cite::before { content: "\201C"; position: absolute; left: -2px; top:
   table.cards td[data-label]:not(:first-child)::before { content: attr(data-label); display: block; margin-bottom: 2px; font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
   table.cards td:not([data-label]) { grid-column: 1 / -1; }
 }
+
+/* Playbook editor */
+.pb-grid { display: grid; grid-template-columns: 240px minmax(0, 1fr); }
+.pb-list { display: flex; flex-direction: column; padding: var(--s-2); border-right: 1px solid var(--border); background: var(--surface-2); border-radius: var(--r-lg) 0 0 var(--r-lg); }
+.pb-list button { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-height: 44px; padding: 0 var(--s-3); border: 0; border-radius: var(--r-sm); background: none; color: var(--text-2); font: inherit; text-align: left; cursor: pointer; transition: background 150ms; }
+.pb-list button:hover { background: var(--surface-3); }
+.pb-list button[aria-current="true"] { background: var(--surface); color: var(--text); font-weight: 500; box-shadow: inset 2px 0 0 var(--accent), var(--shadow-1); }
+.pb-editor { padding: var(--s-5); min-width: 0; }
+.pb-limits { padding: var(--s-4); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2); }
+.pb-changes, .pb-history, .pb-errors { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-3); }
+.pb-errors { gap: var(--s-1); }
+.pb-history li { display: flex; flex-direction: column; gap: 2px; padding-bottom: var(--s-3); border-bottom: 1px solid var(--border); }
+.pb-history li:last-child { border-bottom: 0; padding-bottom: 0; }
+@media (max-width: 900px) { .pb-grid { grid-template-columns: 1fr; } .pb-list { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); border-radius: var(--r-lg) var(--r-lg) 0 0; } .pb-list button { white-space: nowrap; } }

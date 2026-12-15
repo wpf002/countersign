@@ -1,11 +1,7 @@
 import { randomBytes, randomUUID, createHash } from "node:crypto";
-import { readFileSync, existsSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
+  CLAUSE_KEYS,
   CONTROLS,
-  PLAYBOOK,
-  PLAYBOOK_VERSION,
   aiReviewContract,
   approvalGate,
   buildPackage,
@@ -19,6 +15,7 @@ import {
   residualRisk,
   reviewContract,
   reviewSecurity,
+  scorePlaybook,
   selectedForSampling,
   vendorPosture,
   type CaseSample,
@@ -35,6 +32,7 @@ import {
 import type { Db, Prisma, Role, User } from "./db.js";
 import { encryptionKeys, type Env } from "./env.js";
 import { encryptBytes, openText, sealText } from "./lib/crypto.js";
+import { activePlaybook, goldCorpus } from "./lib/playbook-store.js";
 import type { DocumentStore } from "./lib/storage.js";
 import { notify } from "./lib/notify.js";
 
@@ -474,14 +472,16 @@ export async function analyzeContract(ctx: Ctx, documentId: string) {
     vendorTerms: [doc.request.vendor.name.split(/\s+/)[0] ?? ""],
   };
   const text = openText(doc, encryptionKeys(ctx.env));
-  const rules = reviewContract(text, reviewCtx);
+  const playbook = await activePlaybook(ctx.db);
+  const rules = reviewContract(text, reviewCtx, playbook);
+  await ctx.db.document.update({ where: { id: doc.id }, data: { playbookVersion: playbook.version } });
   await syncFindings(ctx, doc.requestId, ["LEGAL", "PRIVACY"], ["RULE"], doc.id, rules);
   if (ctx.complete) {
     // AI runs after the response; rule findings are already in place.
     const complete = ctx.complete;
     void (async () => {
       try {
-        const ai = await aiReviewContract(text, reviewCtx, complete);
+        const ai = await aiReviewContract(text, reviewCtx, complete, playbook);
         const extra = mergeFindings(rules, ai.findings).filter((f) => f.source === "AI");
         await syncFindings(ctx, doc.requestId, ["LEGAL", "PRIVACY"], ["AI"], doc.id, extra);
         await audit(ctx, doc.requestId, "ai", "ai.contract_reviewed", { kept: extra.length, dropped: ai.dropped });
@@ -558,7 +558,7 @@ export async function addHumanFinding(ctx: Ctx, user: User, requestId: string, b
   if (!canActOnCategory(user, body.category)) throw new HttpError(403, "Not your category");
   const r = await ctx.db.vendorRequest.findUnique({ where: { id: requestId } });
   if (!r) throw new HttpError(404, "Request not found");
-  const key = body.key && PLAYBOOK.some((p) => p.key === body.key) ? body.key : `HUMAN:${Date.now()}`;
+  const key = body.key && CLAUSE_KEYS.includes(body.key) ? body.key : `HUMAN:${Date.now()}`;
   const f = await ctx.db.finding.create({ data: { requestId, key, category: body.category, title: body.title, outcome: body.outcome, severity: body.severity, rationale: body.rationale, source: "HUMAN", confidence: 1, resolvedBy: actorLabel(user), createdAt: now(ctx) } });
   await audit(ctx, requestId, actorLabel(user), "finding.added", { key, outcome: body.outcome });
   return f;
@@ -601,6 +601,12 @@ export async function decide(ctx: Ctx, user: User, requestId: string, body: { de
   if (body.decision === "APPROVED") await notify(ctx.db, { channel: "TICKET", to: "PROC", subject: `Onboard vendor ${r.vendor.name}`, body: `${r.reference} approved`, payload: await ticketPayload(ctx, user, requestId) });
 }
 
+/** The playbook the request's current contract was reviewed with, or the one in force if none was. */
+export async function contractPlaybookVersion(ctx: Ctx, requestId: string): Promise<string> {
+  const msa = await ctx.db.document.findFirst({ where: { requestId, type: "MSA", current: true, playbookVersion: { not: null } }, select: { playbookVersion: true } });
+  return msa?.playbookVersion ?? (await activePlaybook(ctx.db)).version;
+}
+
 export async function approvalPackage(ctx: Ctx, user: User, requestId: string) {
   const r = await loadRequest(ctx, user, requestId);
   const decidedBy = r.decidedById ? await ctx.db.user.findUnique({ where: { id: r.decidedById } }) : null;
@@ -612,7 +618,7 @@ export async function approvalPackage(ctx: Ctx, user: User, requestId: string) {
     requester: r.requester.name,
     tier: r.tier as CoreTier,
     policyVersion: r.policyVersion,
-    playbookVersion: PLAYBOOK_VERSION,
+    playbookVersion: await contractPlaybookVersion(ctx, requestId),
     reasons: r.reasons as never,
     sampledForSecondReview: r.sampled,
     reviews: r.tasks.map((t) => ({ type: t.type as CoreReviewType, reviewer: t.reviewer?.name ?? null, decision: t.decision, note: t.note, completedAt: t.completedAt?.toISOString() ?? null, minutes: t.minutes })),
@@ -680,27 +686,10 @@ export async function metrics(ctx: Ctx) {
   };
 }
 
-function fixturesDir(ctx: Ctx): string {
-  if (ctx.env.FIXTURES_DIR) return ctx.env.FIXTURES_DIR;
-  return join(dirname(fileURLToPath(import.meta.url)), "../../../fixtures");
-}
-
 export async function evalReport(ctx: Ctx) {
   // 1) Offline gold set (fixtures; replace with design-partner labels in the pilot)
-  const dir = fixturesDir(ctx);
-  const offline = existsSync(join(dir, "gold-labels.json"))
-    ? (() => {
-        const gold = JSON.parse(readFileSync(join(dir, "gold-labels.json"), "utf8")) as { documents: Record<string, Record<string, CoreOutcome>>; contexts: Record<string, { tier: CoreTier; personalData: boolean }> };
-        const g: Label[] = [];
-        const p: Label[] = [];
-        for (const [doc, labels] of Object.entries(gold.documents)) {
-          for (const [key, outcome] of Object.entries(labels)) g.push({ docId: doc, key, outcome });
-          const text = readFileSync(join(dir, `${doc}.txt`), "utf8");
-          for (const f of reviewContract(text, gold.contexts[doc] ?? { tier: "STANDARD", personalData: true })) p.push({ docId: doc, key: f.key, outcome: f.outcome });
-        }
-        return evaluate(p, g);
-      })()
-    : null;
+  const corpus = goldCorpus(ctx.env);
+  const offline = corpus.length ? scorePlaybook(await activePlaybook(ctx.db), corpus).report : null;
 
   // 2) Shadow/live: reviewer judgments on machine findings are the labels
   const fs = await ctx.db.finding.findMany({ where: { OR: [{ status: { not: "OPEN" } }, { reviewerOutcome: { not: null } }, { source: "HUMAN" }], NOT: { resolvedBy: "system" } } });

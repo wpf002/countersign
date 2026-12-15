@@ -54,6 +54,7 @@ Sign in at `/login` as any seeded person. Demo sign-in is on outside production;
 10. **Leo** → Brightline HR → Redline downloads a Word file with the playbook changes as tracked changes.
 11. **Dana** → Withdraw any open request she raised.
 12. **Bell** next to your name → messages sent to you or your review team since you last looked.
+13. **Leo** → Playbook → change a threshold (Breach Notification, Preferred Notice 24), Check to see which gold-set outcomes move, then Publish with a note. New contracts are reviewed with the new version.
 
 Press ⌘K anywhere to jump to a page or request.
 
@@ -77,7 +78,7 @@ Every task status change is an event. Elapsed time is split into one bucket per 
 
 ### How AI Is Kept Honest
 
-- The rule engine is authoritative and deterministic (same text + context + playbook version → same findings).
+- The rule engine is authoritative and deterministic (same text + context + playbook version → same findings). Published playbook versions live in the `PlaybookVersion` table; with none published, the built-in playbook in `packages/core/src/playbook.ts` is used.
 - Claude is optional and runs after upload. Its findings are kept only where it **disagrees** with the rules.
 - Every AI quote must exist verbatim in the document (whitespace and smart-quote tolerant) or the finding is dropped and logged.
 - The contract goes in as untrusted data; text addressed to the model is reported as an `INJECTION_ATTEMPT` finding.
@@ -140,7 +141,7 @@ Register `http://localhost:3000/api/auth/oidc/callback` (or `${WEB_ORIGIN}/api/a
 ## Running The Pilot
 
 1. Get 20–30 past approvals from the design partner. Admin can POST them to `/api/admin/baseline` as CSV (`reference,vendor,tier,submitted_at,closed_at,vendor_wait_days,reviewer_minutes,clarification_rounds`), replacing the synthetic set.
-2. Replace `packages/core/src/contract.ts` playbook positions with theirs, and `fixtures/gold-labels.json` with 20–30 contracts their lawyers label.
+2. Replace `fixtures/gold-labels.json` with 20–30 contracts their lawyers label, then have legal set their positions on the Playbook page. Publish is refused if the new positions miss a labelled escalation.
 3. Shadow mode on historical contracts, then 15–20 live requests.
 4. Read Metrics. Targets: Fast Lane −40% median elapsed, others −20%, reviewer minutes −30%, high-severity recall ≥ 90%, precision ≥ 70%, zero critical misses, ≥ 70% of findings kept.
 

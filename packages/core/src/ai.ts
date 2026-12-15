@@ -1,4 +1,5 @@
-import { PLAYBOOK, type ReviewContext } from "./contract.js";
+import type { ReviewContext } from "./contract.js";
+import { DEFAULT_PLAYBOOK, type ClauseDef, type Playbook } from "./playbook.js";
 import type { Citation, Finding, Outcome, Severity } from "./types.js";
 
 /** Any LLM: takes system + user prompt, returns raw text. Injected so core stays provider-free. */
@@ -7,8 +8,8 @@ export type Complete = (system: string, user: string) => Promise<string>;
 const OUTCOMES: Outcome[] = ["ACCEPTABLE", "FALLBACK", "ESCALATE"];
 const SEVERITIES: Severity[] = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"];
 
-export function contractPrompt(text: string, ctx: ReviewContext): { system: string; user: string } {
-  const playbook = PLAYBOOK.map(
+export function contractPrompt(text: string, ctx: ReviewContext, clauses: ClauseDef[] = DEFAULT_PLAYBOOK.clauses): { system: string; user: string } {
+  const playbook = clauses.filter((c) => c.enabled).map(
     (c) => `- ${c.key} (${c.title})\n  preferred: ${c.preferred}\n  fallback: ${c.fallback}\n  unacceptable: ${c.unacceptable}`,
   ).join("\n");
   const system = [
@@ -64,7 +65,7 @@ export interface AiResult {
  * Parses and validates model output. Findings whose quote can't be found verbatim in the
  * source are dropped (hallucination guard). Unknown keys and bad enums are dropped.
  */
-export function parseAiFindings(raw: string, text: string): AiResult {
+export function parseAiFindings(raw: string, text: string, clauses: ClauseDef[] = DEFAULT_PLAYBOOK.clauses): AiResult {
   const dropped: AiResult["dropped"] = [];
   const json = raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1);
   let parsed: unknown;
@@ -75,7 +76,7 @@ export function parseAiFindings(raw: string, text: string): AiResult {
   }
   const items = (parsed as { findings?: unknown[] })?.findings;
   if (!Array.isArray(items)) return { findings: [], dropped: [{ key: "*", reason: "No findings array" }] };
-  const keys = new Map(PLAYBOOK.map((c) => [c.key, c]));
+  const keys = new Map(clauses.filter((c) => c.enabled).map((c) => [c.key, c]));
   const findings: Finding[] = [];
   for (const it of items as Record<string, unknown>[]) {
     const key = String(it.key ?? "");
@@ -115,9 +116,9 @@ export function parseAiFindings(raw: string, text: string): AiResult {
   return { findings, dropped };
 }
 
-export async function aiReviewContract(text: string, ctx: ReviewContext, complete: Complete): Promise<AiResult> {
-  const { system, user } = contractPrompt(text, ctx);
-  return parseAiFindings(await complete(system, user), text);
+export async function aiReviewContract(text: string, ctx: ReviewContext, complete: Complete, playbook: Playbook = DEFAULT_PLAYBOOK): Promise<AiResult> {
+  const { system, user } = contractPrompt(text, ctx, playbook.clauses);
+  return parseAiFindings(await complete(system, user), text, playbook.clauses);
 }
 
 const RANK: Record<Outcome, number> = { ACCEPTABLE: 0, FALLBACK: 1, ESCALATE: 2 };

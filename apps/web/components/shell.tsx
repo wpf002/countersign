@@ -15,6 +15,7 @@ const NAV: NavItem[] = [
   { href: "/", label: "Requests", icon: "list", reviewerOnly: false },
   { href: "/queue", label: "My Queue", icon: "inbox", reviewerOnly: true },
   { href: "/vendors", label: "Vendors", icon: "building", reviewerOnly: true },
+  { href: "/playbook", label: "Playbook", icon: "book", reviewerOnly: true },
   { href: "/metrics", label: "Metrics", icon: "chart", reviewerOnly: true },
   { href: "/outbox", label: "Outbox", icon: "send", reviewerOnly: true },
 ];

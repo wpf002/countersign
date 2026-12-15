@@ -1,7 +1,7 @@
 import { AlignmentType, DeletedTextRun, Document, HeadingLevel, InsertedTextRun, Packer, Paragraph, TextRun } from "docx";
-import { PLAYBOOK_VERSION, redlineEntries, toCsv, type Intake, type Outcome } from "@countersign/core";
+import { redlineEntries, toCsv, type Intake, type Outcome } from "@countersign/core";
 import type { User } from "./db.js";
-import { HttpError, actorLabel, audit, createRequest, listVendors, loadRequest, setTaskStatus, type Ctx } from "./service.js";
+import { HttpError, actorLabel, audit, contractPlaybookVersion, createRequest, listVendors, loadRequest, setTaskStatus, type Ctx } from "./service.js";
 
 const LIFECYCLE_ROLES = ["PROCUREMENT", "ADMIN"];
 const REDLINE_ROLES = ["LEGAL", "PRIVACY", "PROCUREMENT", "ADMIN"];
@@ -67,6 +67,7 @@ export async function redlineDocx(ctx: Ctx, user: User, requestId: string): Prom
     }),
     new Paragraph({ children: [new TextRun({ text: e.rationale, italics: true, color: "5A6070" })] }),
   ]);
+  const playbookVersion = await contractPlaybookVersion(ctx, requestId);
   const doc = new Document({
     creator: REDLINE_AUTHOR,
     title: `${r.vendor.name} redline`,
@@ -74,7 +75,7 @@ export async function redlineDocx(ctx: Ctx, user: User, requestId: string): Prom
       {
         children: [
           new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun(`${r.vendor.name} Redline`)] }),
-          new Paragraph({ alignment: AlignmentType.LEFT, children: [new TextRun({ text: `${r.reference} · Playbook ${PLAYBOOK_VERSION} · ${entries.length} changes · ${date.slice(0, 10)}`, color: "5A6070" })] }),
+          new Paragraph({ alignment: AlignmentType.LEFT, children: [new TextRun({ text: `${r.reference} · Playbook ${playbookVersion} · ${entries.length} changes · ${date.slice(0, 10)}`, color: "5A6070" })] }),
           ...body,
         ],
       },

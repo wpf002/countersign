@@ -8,21 +8,27 @@ import {
   classify,
   compareToBaseline,
   cycleBreakdown,
+  DEFAULT_PLAYBOOK,
   evaluate,
   extractSoc2,
   locateQuote,
   mergeFindings,
+  outcomeChanges,
   packageMarkdown,
   parseAiFindings,
+  playbookErrors,
   reassessDate,
   toCsv,
   redlineEntries,
   reviewContract,
   reviewSecurity,
+  scorePlaybook,
   selectedForSampling,
   splitSentences,
   vendorPosture,
+  type GoldDocument,
   type Intake,
+  type Playbook,
   type Label,
   type Outcome,
 } from "../src/index.js";
@@ -263,14 +269,67 @@ describe("evaluation", () => {
     expect(r.passes).toBe(false);
   });
   it("rule engine clears the PoC bar on the fixture gold set", () => {
-    const gold = JSON.parse(fx("gold-labels.json")) as { documents: Record<string, Record<string, Outcome>> };
-    const g: Label[] = [];
-    const p: Label[] = [];
-    for (const [doc, labels] of Object.entries(gold.documents)) {
-      for (const [key, outcome] of Object.entries(labels)) g.push({ docId: doc, key, outcome });
-      for (const f of reviewContract(fx(`${doc}.txt`), { tier: "STANDARD", personalData: true })) p.push({ docId: doc, key: f.key, outcome: f.outcome });
-    }
-    expect(evaluate(p, g).passes).toBe(true);
+    expect(scorePlaybook(DEFAULT_PLAYBOOK, goldCorpus()).report.passes).toBe(true);
+  });
+});
+
+function goldCorpus(): GoldDocument[] {
+  const gold = JSON.parse(fx("gold-labels.json")) as { documents: Record<string, Record<string, Outcome>> };
+  return Object.entries(gold.documents).map(([docId, labels]) => ({ docId, text: fx(`${docId}.txt`), context: { tier: "STANDARD", personalData: true }, labels }));
+}
+
+function withPlaybook(change: (p: Playbook) => void): Playbook {
+  const p = structuredClone(DEFAULT_PLAYBOOK);
+  change(p);
+  return p;
+}
+
+describe("playbook", () => {
+  const ctx = { tier: "STANDARD" as const, personalData: true };
+  const finding = (file: string, key: string, p: Playbook) => reviewContract(fx(file), ctx, p).find((f) => f.key === key);
+
+  it("applies edited limits to the rule engine", () => {
+    const strict = withPlaybook((p) => (p.limits.liabilityCapMonths = 24));
+    const cap = finding("msa-balanced.txt", "LIABILITY_CAP", strict)!;
+    expect(cap.outcome).toBe("ESCALATE");
+    expect(cap.rationale).toContain("24-months");
+    const lenient = withPlaybook((p) => (p.limits.cyberCoverage = 2_000_000));
+    expect(finding("msa-middle.txt", "INSURANCE", DEFAULT_PLAYBOOK)!.outcome).toBe("FALLBACK");
+    expect(finding("msa-middle.txt", "INSURANCE", lenient)!.outcome).toBe("ACCEPTABLE");
+  });
+
+  it("uses edited clause text for suggestions and skips disabled clauses", () => {
+    const p = withPlaybook((x) => {
+      x.clauses.find((c) => c.key === "INSURANCE")!.suggestion = "Carry $10M cyber cover.";
+      x.clauses.find((c) => c.key === "AUDIT_RIGHTS")!.enabled = false;
+    });
+    const findings = reviewContract(fx("msa-middle.txt"), ctx, p);
+    expect(findings.find((f) => f.key === "INSURANCE")!.suggestion).toBe("Carry $10M cyber cover.");
+    expect(findings.some((f) => f.key === "AUDIT_RIGHTS")).toBe(false);
+    expect(findings).toHaveLength(DEFAULT_PLAYBOOK.clauses.length - 1);
+  });
+
+  it("rejects limits that leave an empty fallback band", () => {
+    expect(playbookErrors(DEFAULT_PLAYBOOK)).toEqual([]);
+    const bad = withPlaybook((p) => {
+      p.limits.breachNoticeHours = 200;
+      p.limits.preferredLaw = [" "];
+      p.clauses.pop();
+    });
+    const errors = playbookErrors(bad);
+    expect(errors).toContain("Breach Notification Preferred Notice can't exceed Breach Notification Longest Notice.");
+    expect(errors).toContain("Name at least one preferred governing law.");
+    expect(errors.some((e) => e.startsWith("Playbook must have each clause once"))).toBe(true);
+  });
+
+  it("lists gold-set outcome changes and fails the eval when coverage drops", () => {
+    const corpus = goldCorpus();
+    const before = scorePlaybook(DEFAULT_PLAYBOOK, corpus);
+    const tighter = scorePlaybook(withPlaybook((p) => (p.limits.breachNoticeHours = 24)), corpus);
+    expect(outcomeChanges(before.outcomes, tighter.outcomes, corpus)).toContainEqual({ docId: "msa-balanced", key: "BREACH_NOTIFICATION", before: "ACCEPTABLE", after: "FALLBACK", gold: "ACCEPTABLE" });
+    const blind = scorePlaybook(withPlaybook((p) => (p.clauses.find((c) => c.key === "INDEMNITY")!.enabled = false)), corpus);
+    expect(blind.report.criticalMisses.some((m) => m.key === "INDEMNITY")).toBe(true);
+    expect(blind.report.passes).toBe(false);
   });
 });
 

@@ -1,29 +1,19 @@
 import { cite, dollars, quantities, splitSentences, type Sentence } from "./text.js";
+import { DEFAULT_PLAYBOOK, type Playbook, type PlaybookLimits } from "./playbook.js";
 import type { Finding, Outcome, Severity, Tier } from "./types.js";
-
-export const PLAYBOOK_VERSION = "msa-playbook-2026.12-1";
 
 export interface ReviewContext {
   tier: Tier;
   personalData: boolean;
   /** extra names that refer to the vendor in the contract, e.g. "Acme" */
   vendorTerms?: string[];
-  preferredLaw?: string[];
-}
-
-export interface ClauseDef {
-  key: string;
-  title: string;
-  preferred: string;
-  fallback: string;
-  unacceptable: string;
-  suggestion: string;
 }
 
 interface Doc {
   text: string;
   sentences: Sentence[];
   ctx: ReviewContext;
+  limits: PlaybookLimits;
   vendorRe: RegExp;
   customerRe: RegExp;
 }
@@ -70,20 +60,21 @@ const evaluators: Record<string, Evaluator> = {
     const carveData = /(except|exclud|shall not apply|not limit)[^.]{0,400}(data (breach|protection)|security (breach|incident|obligations)|breach of (section \S+ \()?(data|security|confidential))/i.test(scope) ||
       /super[- ]?cap|separate cap/i.test(scope);
 
+    const floor = d.limits.liabilityCapMonths;
     let ok: boolean | null = null;
     let desc = "";
     if (months.length) {
-      ok = Math.max(...months) >= 12;
+      ok = Math.max(...months) >= floor;
       desc = `${Math.max(...months)} months of fees`;
     } else if (mult.length) {
-      ok = Math.max(...mult) >= 1;
+      ok = Math.max(...mult) * MONTHS_PER_YEAR >= floor;
       desc = `${Math.max(...mult)}x fees`;
     } else if (usd.length) {
-      ok = Math.max(...usd) >= 1_000_000;
+      ok = Math.max(...usd) >= d.limits.liabilityCapDollars;
       desc = `$${Math.max(...usd).toLocaleString("en-US")}`;
     }
     if (ok === null) return r("FALLBACK", "MEDIUM", "Cap language found but the amount couldn't be parsed. Review manually.", cap, 0.4);
-    if (!ok) return r("ESCALATE", "HIGH", `Cap is ${desc}, below the 12-months-of-fees floor.`, cap);
+    if (!ok) return r("ESCALATE", "HIGH", `Cap is ${desc}, below the ${floor}-months-of-fees floor.`, cap);
     if (!carveData)
       return r("FALLBACK", "MEDIUM", `Cap is ${desc}, but data breach and confidentiality aren't carved out or super-capped.`, cap);
     return r("ACCEPTABLE", "INFO", `Cap is ${desc} with data/confidentiality carve-outs.`, cap);
@@ -128,14 +119,15 @@ const evaluators: Record<string, Evaluator> = {
       const window = [...hours, ...days];
       if (window.length) {
         const w = Math.min(...window);
-        if (w <= 72) return r("ACCEPTABLE", "INFO", `Breach notice within ${w} hours.`, s);
-        if (w <= 168) return r("FALLBACK", "MEDIUM", `Breach notice within ${w} hours. Playbook wants 72.`, s);
-        return r("ESCALATE", "HIGH", `Breach notice window is ${Math.round(w / 24)} days. Playbook wants 72 hours.`, s);
+        const want = d.limits.breachNoticeHours;
+        if (w <= want) return r("ACCEPTABLE", "INFO", `Breach notice within ${w} hours.`, s);
+        if (w <= d.limits.breachNoticeMaxHours) return r("FALLBACK", "MEDIUM", `Breach notice within ${w} hours. Playbook wants ${want}.`, s);
+        return r("ESCALATE", "HIGH", `Breach notice window is ${Math.round(w / 24)} days. Playbook wants ${want} hours.`, s);
       }
     }
     const s = hits[0]!;
     if (/without undue delay|promptly|immediately/i.test(s.text))
-      return r("FALLBACK", "MEDIUM", "Breach notice is \"without undue delay\" with no hard deadline. Add 72 hours.", s);
+      return r("FALLBACK", "MEDIUM", `Breach notice is "without undue delay" with no hard deadline. Add ${d.limits.breachNoticeHours} hours.`, s);
     return r("ESCALATE", "HIGH", "Breach notice has no deadline.", s, 0.7);
   },
 
@@ -144,7 +136,7 @@ const evaluators: Record<string, Evaluator> = {
     const mine = hits.find((s) => new RegExp(String.raw`(${d.customerRe.source}|either party|each party)`, "i").test(s.text));
     if (mine) {
       const days = quantities(mine.text, /days?/i);
-      if (days.length && Math.max(...days) > 90) return r("FALLBACK", "LOW", `Termination for convenience needs ${Math.max(...days)} days notice.`, mine);
+      if (days.length && Math.max(...days) > d.limits.terminationNoticeDays) return r("FALLBACK", "LOW", `Termination for convenience needs ${Math.max(...days)} days notice.`, mine);
       return r("ACCEPTABLE", "INFO", "Customer can terminate for convenience.", mine);
     }
     if (hits.length) return r("FALLBACK", "MEDIUM", "Only the vendor can terminate for convenience.", hits[0]!);
@@ -160,8 +152,9 @@ const evaluators: Record<string, Evaluator> = {
     const days = near.flatMap((s) => quantities(s.text, /days?/i));
     if (!days.length) return r("FALLBACK", "LOW", "Auto-renews; non-renewal notice period not stated.", hit, 0.6);
     const n = Math.max(...days);
-    if (n <= 30) return r("ACCEPTABLE", "LOW", `Auto-renews with ${n} days non-renewal notice.`, hit);
-    if (n <= 90) return r("FALLBACK", n > 60 ? "MEDIUM" : "LOW", `Auto-renews with ${n} days non-renewal notice. Playbook wants 30.`, hit);
+    const want = d.limits.renewalNoticeDays;
+    if (n <= want) return r("ACCEPTABLE", "LOW", `Auto-renews with ${n} days non-renewal notice.`, hit);
+    if (n <= d.limits.renewalNoticeMaxDays) return r("FALLBACK", n > want * 2 ? "MEDIUM" : "LOW", `Auto-renews with ${n} days non-renewal notice. Playbook wants ${want}.`, hit);
     return r("ESCALATE", "MEDIUM", `Auto-renews with ${n} days notice, too long to manage.`, hit);
   },
 
@@ -170,7 +163,7 @@ const evaluators: Record<string, Evaluator> = {
     if (!hit) return r("FALLBACK", "LOW", "No governing law stated.", null);
     const m = hit.text.match(/laws? of (?:the )?(?:[Ss]tate of |[Cc]ommonwealth of )?([A-Z][A-Za-z]+(?: [A-Z][a-z]+)*)/);
     const place = m?.[1] ?? "";
-    const preferred = (d.ctx.preferredLaw ?? ["Texas", "Delaware", "New York"]).map((x) => x.toLowerCase());
+    const preferred = d.limits.preferredLaw.map((x) => x.trim().toLowerCase()).filter(Boolean);
     if (preferred.includes(place.toLowerCase())) return r("ACCEPTABLE", "INFO", `${place} law.`, hit);
     if (US_STATES.test(place)) return r("FALLBACK", "LOW", `${place} law. Preferred: ${preferred.map(cap).join(", ")}.`, hit);
     if (place) return r("ESCALATE", "MEDIUM", `Non-US governing law (${place}).`, hit);
@@ -182,7 +175,7 @@ const evaluators: Record<string, Evaluator> = {
     if (!hits.length) return r("ESCALATE", "HIGH", "No confidentiality clause.", null);
     const section = findIn(d, /confidential/i);
     const years = (section.length ? section : hits).flatMap((s) => quantities(s.text, /years?/i));
-    if (years.length && Math.max(...years) < 3)
+    if (years.length && Math.max(...years) < d.limits.confidentialityYears)
       return r("FALLBACK", "MEDIUM", `Confidentiality survives only ${Math.max(...years)} years.`, hits[0]!);
     return r("ACCEPTABLE", "INFO", "Confidentiality obligations present.", hits[0]!);
   },
@@ -232,8 +225,8 @@ const evaluators: Record<string, Evaluator> = {
       return r(strict(d) ? "ESCALATE" : "FALLBACK", "MEDIUM", "Insurance clause has no cyber liability coverage.", hits[0]!);
     const amt = dollars(cyber.text);
     const n = amt.length ? Math.max(...amt) : 0;
-    if (n >= 5_000_000) return r("ACCEPTABLE", "INFO", `Cyber coverage $${(n / 1e6).toFixed(0)}M.`, cyber);
-    if (n >= 2_000_000) return r("FALLBACK", "LOW", `Cyber coverage $${(n / 1e6).toFixed(0)}M. Playbook wants $5M.`, cyber);
+    if (n >= d.limits.cyberCoverage) return r("ACCEPTABLE", "INFO", `Cyber coverage ${millions(n)}.`, cyber);
+    if (n >= d.limits.cyberCoverageMin) return r("FALLBACK", "LOW", `Cyber coverage ${millions(n)}. Playbook wants ${millions(d.limits.cyberCoverage)}.`, cyber);
     return r(strict(d) ? "ESCALATE" : "FALLBACK", "MEDIUM", n ? `Cyber coverage only $${n.toLocaleString("en-US")}.` : "Cyber coverage amount not stated.", cyber);
   },
 
@@ -241,9 +234,9 @@ const evaluators: Record<string, Evaluator> = {
     const hit = d.sentences.find((s) => /(\d{2}(?:\.\d+)?)\s*%/.test(s.text) && /(uptime|availability|available)/i.test(s.text));
     if (!hit) return r("FALLBACK", strict(d) ? "MEDIUM" : "LOW", "No uptime commitment.", null, 0.75);
     const pct = Math.max(...[...hit.text.matchAll(/(\d{2}(?:\.\d+)?)\s*%/g)].map((m) => Number(m[1])));
-    if (pct >= 99.9) return r("ACCEPTABLE", "INFO", `${pct}% uptime.`, hit);
-    if (pct >= 99.5) return r("FALLBACK", "LOW", `${pct}% uptime. Playbook wants 99.9%.`, hit);
-    return r(strict(d) ? "ESCALATE" : "FALLBACK", "MEDIUM", `${pct}% uptime is below 99.5%.`, hit);
+    if (pct >= d.limits.uptimePercent) return r("ACCEPTABLE", "INFO", `${pct}% uptime.`, hit);
+    if (pct >= d.limits.uptimeMinPercent) return r("FALLBACK", "LOW", `${pct}% uptime. Playbook wants ${d.limits.uptimePercent}%.`, hit);
+    return r(strict(d) ? "ESCALATE" : "FALLBACK", "MEDIUM", `${pct}% uptime is below ${d.limits.uptimeMinPercent}%.`, hit);
   },
 
   PRICE_INCREASE(d) {
@@ -253,9 +246,9 @@ const evaluators: Record<string, Evaluator> = {
     const pcts = [...hit.text.matchAll(/(\d+(?:\.\d+)?)\s*%|(\w+)\s*percent/gi)].map((m) => Number(m[1] ?? NaN)).filter((n) => !Number.isNaN(n));
     if (pcts.length) {
       const p = Math.max(...pcts);
-      if (p <= 5) return r("ACCEPTABLE", "INFO", `Increases capped at ${p}%.`, hit);
-      if (p <= 7) return r("FALLBACK", "LOW", `Increases capped at ${p}%. Playbook wants 5%.`, hit);
-      return r("ESCALATE", "MEDIUM", `Increases capped at ${p}%, above the 7% limit.`, hit);
+      if (p <= d.limits.priceIncreasePercent) return r("ACCEPTABLE", "INFO", `Increases capped at ${p}%.`, hit);
+      if (p <= d.limits.priceIncreaseMaxPercent) return r("FALLBACK", "LOW", `Increases capped at ${p}%. Playbook wants ${d.limits.priceIncreasePercent}%.`, hit);
+      return r("ESCALATE", "MEDIUM", `Increases capped at ${p}%, above the ${d.limits.priceIncreaseMaxPercent}% limit.`, hit);
     }
     return r("ESCALATE", "MEDIUM", "Vendor can raise prices with no cap.", hit, 0.7);
   },
@@ -271,24 +264,9 @@ function cap(s: string) {
   return s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
 }
 
-export const PLAYBOOK: ClauseDef[] = [
-  { key: "LIABILITY_CAP", title: "Limitation of Liability", preferred: "Cap ≥ 12 months fees; data breach and confidentiality uncapped or super-capped", fallback: "Cap ≥ 12 months fees without carve-outs", unacceptable: "Cap < 12 months fees", suggestion: "Each party's aggregate liability shall not exceed the fees paid or payable in the twelve (12) months preceding the claim, except that this cap shall not apply to breaches of Section [Confidentiality] or [Data Security], which shall be subject to a separate cap of three times (3x) such fees." },
-  { key: "INDEMNITY", title: "Indemnification", preferred: "Vendor defends and indemnifies for IP infringement and data breach", fallback: "Vendor indemnity without explicit IP coverage", unacceptable: "Customer-only or no indemnity", suggestion: "Provider shall defend, indemnify and hold harmless Customer from any third-party claim alleging that the Services infringe or misappropriate any intellectual property right." },
-  { key: "DATA_PROTECTION", title: "Data Protection / DPA", preferred: "DPA incorporated by reference", fallback: "Compliance with data protection laws stated", unacceptable: "No DPA when personal data is processed", suggestion: "The parties shall comply with the Data Processing Addendum attached as Exhibit [X], which is incorporated into this Agreement." },
-  { key: "SECURITY_OBLIGATIONS", title: "Security Obligations", preferred: "Defined safeguards, SOC 2 / ISO 27001 maintained", fallback: "General industry-standard safeguards", unacceptable: "None on a high-risk vendor", suggestion: "Provider shall maintain administrative, physical and technical safeguards consistent with ISO/IEC 27001 or SOC 2 and provide its current SOC 2 Type II report annually." },
-  { key: "BREACH_NOTIFICATION", title: "Breach Notification", preferred: "≤ 72 hours", fallback: "≤ 7 days or \"without undue delay\"", unacceptable: "No deadline or > 7 days", suggestion: "Provider shall notify Customer in writing within seventy-two (72) hours after becoming aware of a Security Incident affecting Customer Data." },
-  { key: "TERMINATION_CONVENIENCE", title: "Termination for Convenience", preferred: "Customer may terminate on ≤ 90 days notice", fallback: "Exit at renewal only", unacceptable: "Vendor-only right", suggestion: "Customer may terminate this Agreement for convenience on thirty (30) days written notice." },
-  { key: "AUTO_RENEWAL", title: "Auto-Renewal", preferred: "No auto-renew, or ≤ 30 days notice", fallback: "≤ 90 days notice", unacceptable: "> 90 days notice", suggestion: "This Agreement renews for successive one-year terms unless either party gives notice of non-renewal at least thirty (30) days before the end of the then-current term." },
-  { key: "GOVERNING_LAW", title: "Governing Law", preferred: "Texas, Delaware or New York", fallback: "Another US state", unacceptable: "Non-US law", suggestion: "This Agreement is governed by the laws of the State of Texas, without regard to its conflict of laws principles." },
-  { key: "CONFIDENTIALITY", title: "Confidentiality", preferred: "Mutual, ≥ 3 years, trade secrets indefinite", fallback: "< 3 years", unacceptable: "Missing", suggestion: "Obligations under this Section survive for five (5) years after termination, and for trade secrets for as long as they remain trade secrets." },
-  { key: "DATA_USE", title: "Use of Customer Data", preferred: "Customer owns its data; vendor uses it only to provide the service", fallback: "Aggregated/de-identified use for service improvement", unacceptable: "Training or any-purpose use", suggestion: "Provider shall use Customer Data solely to provide the Services and shall not use Customer Data to train or improve any machine learning model." },
-  { key: "UNILATERAL_AMENDMENT", title: "Amendments", preferred: "Written amendment signed by both parties", fallback: "-", unacceptable: "Vendor may change terms by posting", suggestion: "This Agreement may be amended only by a written instrument signed by authorized representatives of both parties." },
-  { key: "SUBPROCESSORS", title: "Subprocessors", preferred: "Notice of new subprocessors with right to object", fallback: "Subprocessor list without notice", unacceptable: "Unrestricted, no notice", suggestion: "Provider shall give Customer at least thirty (30) days notice before engaging any new Subprocessor, and Customer may object on reasonable data protection grounds." },
-  { key: "INSURANCE", title: "Insurance", preferred: "Cyber liability ≥ $5M", fallback: "Cyber liability ≥ $2M", unacceptable: "No cyber coverage on a high-risk vendor", suggestion: "Provider shall maintain cyber liability and technology errors & omissions insurance of at least $5,000,000 per claim." },
-  { key: "SERVICE_LEVELS", title: "Service Levels", preferred: "≥ 99.9% uptime with credits", fallback: "≥ 99.5%", unacceptable: "< 99.5% for a critical service", suggestion: "Provider shall make the Services available 99.9% of each calendar month, excluding scheduled maintenance, with service credits per Exhibit [X]." },
-  { key: "PRICE_INCREASE", title: "Price Increases", preferred: "≤ 5% or CPI", fallback: "≤ 7%", unacceptable: "Uncapped", suggestion: "Fees may increase upon renewal by no more than the lesser of five percent (5%) or CPI." },
-  { key: "AUDIT_RIGHTS", title: "Audit Rights", preferred: "Audit right on reasonable notice", fallback: "Annual SOC 2 in lieu of audit", unacceptable: "No audit and no SOC 2 on a high-risk vendor", suggestion: "Upon thirty (30) days notice and no more than annually, Customer may audit Provider's compliance with its security obligations." },
-];
+const MONTHS_PER_YEAR = 12;
+const millions = (n: number) => `$${Number((n / 1e6).toFixed(1))}M`;
+
 
 const VENDOR_TERMS = ["provider", "vendor", "supplier", "licensor", "contractor", "service provider", "seller", "processor"];
 const CUSTOMER_TERMS = ["customer", "client", "licensee", "buyer", "subscriber", "company"];
@@ -299,17 +277,18 @@ function termsRe(terms: string[]): RegExp {
 
 /**
  * Reviews contract text against the playbook. Pure and deterministic: same text,
- * same context, same playbook version → same findings.
+ * same context, same playbook → same findings.
  */
-export function reviewContract(text: string, ctx: ReviewContext): Finding[] {
+export function reviewContract(text: string, ctx: ReviewContext, playbook: Playbook = DEFAULT_PLAYBOOK): Finding[] {
   const d: Doc = {
     text,
     sentences: splitSentences(text).filter((s) => !s.isHeading),
     ctx,
+    limits: playbook.limits,
     vendorRe: termsRe([...VENDOR_TERMS, ...(ctx.vendorTerms ?? []).filter((t) => t.length > 2)]),
     customerRe: termsRe(CUSTOMER_TERMS),
   };
-  return PLAYBOOK.map((c) => {
+  return playbook.clauses.filter((c) => c.enabled).map((c) => {
     const res = evaluators[c.key]!(d);
     return {
       key: c.key,

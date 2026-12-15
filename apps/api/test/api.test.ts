@@ -307,3 +307,57 @@ describe("pilot readiness", () => {
     await db.outbox.delete({ where: { id: row.id } });
   });
 });
+
+describe("playbook editor", () => {
+  type Draft = { clauses: { key: string; suggestion: string; enabled: boolean }[]; limits: Record<string, number | string[]> };
+  const draftFrom = (active: Draft): Draft => structuredClone({ clauses: active.clauses, limits: active.limits });
+
+  it("gates edits on role, the gold set and real changes, then reviews new contracts with the published version", async () => {
+    const dana = await login("dana@example.com");
+    const sam = await login("sam@example.com");
+    const leo = await login("leo@example.com");
+    expect((await app.inject({ method: "GET", url: "/api/playbook", headers: dana })).statusCode).toBe(403);
+    const view = (await app.inject({ method: "GET", url: "/api/playbook", headers: leo })).json();
+    expect(view.canEdit).toBe(true);
+    expect(view.fields).toHaveLength(14);
+    const before: number = view.active.number ?? 0;
+
+    const tighter = draftFrom(view.active);
+    tighter.limits.breachNoticeHours = 24;
+    expect((await app.inject({ method: "POST", url: "/api/playbook/check", payload: tighter, headers: sam })).statusCode).toBe(403);
+    const check = (await app.inject({ method: "POST", url: "/api/playbook/check", payload: tighter, headers: leo })).json();
+    expect(check.errors).toEqual([]);
+    expect(check.report.passes).toBe(true);
+    expect(check.changes).toContainEqual({ docId: "msa-balanced", key: "BREACH_NOTIFICATION", before: "ACCEPTABLE", after: "FALLBACK", gold: "ACCEPTABLE" });
+
+    const inverted = draftFrom(view.active);
+    inverted.limits.uptimeMinPercent = 99.99;
+    expect((await app.inject({ method: "POST", url: "/api/playbook/check", payload: inverted, headers: leo })).json().errors).toEqual(["Service Levels Minimum Uptime can't exceed Service Levels Preferred Uptime."]);
+
+    const blind = draftFrom(view.active);
+    blind.clauses.find((c) => c.key === "INDEMNITY")!.enabled = false;
+    const refused = await app.inject({ method: "POST", url: "/api/playbook", payload: { ...blind, note: "Drop indemnity" }, headers: leo });
+    expect(refused.statusCode).toBe(422);
+    expect(refused.json().error).toMatch(/escalations would be missed/);
+    expect((await app.inject({ method: "POST", url: "/api/playbook", payload: { ...draftFrom(view.active), note: "No-op" }, headers: leo })).statusCode).toBe(400);
+
+    const language = draftFrom(view.active);
+    language.clauses.find((c) => c.key === "INSURANCE")!.suggestion = "Provider shall carry cyber cover of at least $5,000,000 per claim, naming Customer as additional insured.";
+    try {
+      const published = await app.inject({ method: "POST", url: "/api/playbook", payload: { ...language, note: "Additional insured" }, headers: leo });
+      expect(published.statusCode).toBe(201);
+      expect(published.json()).toEqual({ number: before + 1, version: `msa-playbook-v${before + 1}` });
+      const history = (await app.inject({ method: "GET", url: "/api/playbook", headers: leo })).json();
+      expect(history.versions[0]).toMatchObject({ number: before + 1, note: "Additional insured", publishedBy: "Leo Tran (legal)" });
+
+      const { id } = (await app.inject({ method: "POST", url: "/api/requests", payload: { ...intake, vendorName: `Playbook ${Date.now()}` }, headers: dana })).json();
+      const mp = multipart({ type: "MSA" }, { name: "msa-middle.txt", content: readFileSync(join(FIX, "msa-middle.txt")), type: "text/plain" });
+      expect((await app.inject({ method: "POST", url: `/api/requests/${id}/documents`, payload: mp.payload, headers: { ...leo, ...mp.headers } })).statusCode).toBe(201);
+      const r = (await app.inject({ method: "GET", url: `/api/requests/${id}`, headers: leo })).json();
+      expect(r.findings.find((f: { key: string }) => f.key === "INSURANCE").suggestion).toBe(language.clauses.find((c) => c.key === "INSURANCE")!.suggestion);
+      expect((await app.inject({ method: "GET", url: `/api/requests/${id}/package`, headers: leo })).json().playbookVersion).toBe(`msa-playbook-v${before + 1}`);
+    } finally {
+      await db.playbookVersion.deleteMany({ where: { number: { gt: before } } });
+    }
+  });
+});

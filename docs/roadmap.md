@@ -30,11 +30,16 @@ Verified with core unit tests, API integration tests against Postgres, a product
 
 ## v1.2 (Match The Leaders)
 
+| Area | Shipped |
+|---|---|
+| Playbook | Legal and admins edit clause text, thresholds and on/off per clause on the Playbook page. Check scores the draft on the gold set and lists every outcome it changes. Publish is refused when the draft would miss a gold escalation or drop precision below the bar. Each version is kept, findings and packages record the version used, and an old version can be loaded and republished. |
+
+Remaining:
+
 1. SIG Lite and CAIQ question mapping, so vendors can reuse existing answers.
 2. Trust-center import (SafeBase, Whistic profiles) to skip re-uploads.
 3. Live Zip and ServiceNow sync in place of the ticket payload.
 4. Saved views and column choice on Vendors.
-5. Playbook editor for legal, with versioning and the eval re-run on change.
 
 ## v2.0 (Exceed)
 

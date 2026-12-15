@@ -3,7 +3,7 @@ import helmet from "@fastify/helmet";
 import multipart from "@fastify/multipart";
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
-import { ACCESS_LEVELS, CATEGORIES, CONTROLS, CRITICALITIES, DATA_CLASSES, EVIDENCE_TYPES, PLAYBOOK, REVIEW_TYPES, classify, packageMarkdown } from "@countersign/core";
+import { ACCESS_LEVELS, CATEGORIES, CONTROLS, CRITICALITIES, DATA_CLASSES, EVIDENCE_TYPES, REVIEW_TYPES, classify, packageMarkdown } from "@countersign/core";
 import { z } from "zod";
 import type { Db, User } from "./db.js";
 import { encryptionKeys, type Env } from "./env.js";
@@ -13,6 +13,7 @@ import { MAX_TEXT_CHARS, MAX_UPLOAD_BYTES, extractText, mimeFor, sha256, sniff }
 import { registerAuth, sessionUser } from "./auth.js";
 import * as lifecycle from "./lifecycle.js";
 import { markNotificationsSeen, notificationsFor, redactPortalLinks } from "./notifications.js";
+import * as playbook from "./playbook.js";
 import * as svc from "./service.js";
 
 declare module "fastify" {
@@ -89,7 +90,7 @@ export async function buildApp(opts: AppOptions) {
   registerAuth(app, opts.db, opts.env);
 
   /* ---------------------------------------------------------------- reference data */
-  app.get("/api/meta", async () => ({ dataClasses: DATA_CLASSES, access: ACCESS_LEVELS, criticality: CRITICALITIES, categories: CATEGORIES, evidenceTypes: EVIDENCE_TYPES, reviewTypes: REVIEW_TYPES, controls: CONTROLS.map((c) => ({ id: c.id, question: c.question, requiredFrom: c.requiredFrom })), playbook: PLAYBOOK }));
+  app.get("/api/meta", async () => ({ dataClasses: DATA_CLASSES, access: ACCESS_LEVELS, criticality: CRITICALITIES, categories: CATEGORIES, evidenceTypes: EVIDENCE_TYPES, reviewTypes: REVIEW_TYPES, controls: CONTROLS.map((c) => ({ id: c.id, question: c.question, requiredFrom: c.requiredFrom })) }));
   app.post("/api/triage/preview", async (req) => {
     auth(req);
     return classify(intakeSchema.parse(req.body));
@@ -273,6 +274,16 @@ export async function buildApp(opts: AppOptions) {
   app.get("/api/eval", async (req) => {
     reviewerOnly(req);
     return svc.evalReport(ctx);
+  });
+  app.get("/api/playbook", async (req) => playbook.playbookView(ctx, auth(req)));
+  app.get("/api/playbook/versions/:number", async (req) => {
+    const { number } = z.object({ number: z.coerce.number().int().positive() }).parse(req.params);
+    return playbook.playbookVersion(ctx, auth(req), number);
+  });
+  app.post("/api/playbook/check", async (req) => playbook.checkDraft(ctx, auth(req), playbook.draftSchema.parse(req.body)));
+  app.post("/api/playbook", async (req, reply) => {
+    const published = await playbook.publishDraft(ctx, auth(req), playbook.publishSchema.parse(req.body));
+    return reply.code(201).send(published);
   });
   app.get("/api/outbox", async (req) => {
     reviewerOnly(req);

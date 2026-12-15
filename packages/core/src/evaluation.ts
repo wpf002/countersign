@@ -1,3 +1,5 @@
+import { reviewContract, type ReviewContext } from "./contract.js";
+import type { Playbook } from "./playbook.js";
 import type { Outcome } from "./types.js";
 
 export interface Label {
@@ -63,4 +65,52 @@ export function evaluate(predicted: Label[], gold: Label[], bar = { highRecall: 
     bar,
     passes: precision == null || highSeverityRecall == null ? null : highSeverityRecall >= bar.highRecall && precision >= bar.precision && criticalMisses.length === 0,
   };
+}
+
+export interface GoldDocument {
+  docId: string;
+  text: string;
+  context: ReviewContext;
+  labels: Record<string, Outcome>;
+}
+
+export type OutcomeGrid = Record<string, Record<string, Outcome>>;
+
+export interface OutcomeChange {
+  docId: string;
+  key: string;
+  before: Outcome;
+  after: Outcome;
+  gold: Outcome | null;
+}
+
+/** Runs the playbook over a labelled corpus and scores it against the labels. */
+export function scorePlaybook(playbook: Playbook, corpus: GoldDocument[]): { report: EvalReport; outcomes: OutcomeGrid } {
+  const gold: Label[] = [];
+  const predicted: Label[] = [];
+  const outcomes: OutcomeGrid = {};
+  for (const doc of corpus) {
+    for (const [key, outcome] of Object.entries(doc.labels)) gold.push({ docId: doc.docId, key, outcome });
+    const row: Record<string, Outcome> = {};
+    for (const f of reviewContract(doc.text, doc.context, playbook)) {
+      predicted.push({ docId: doc.docId, key: f.key, outcome: f.outcome });
+      row[f.key] = f.outcome;
+    }
+    outcomes[doc.docId] = row;
+  }
+  return { report: evaluate(predicted, gold), outcomes };
+}
+
+/** Findings whose outcome differs between two runs over the same corpus. */
+export function outcomeChanges(before: OutcomeGrid, after: OutcomeGrid, corpus: GoldDocument[]): OutcomeChange[] {
+  const changes: OutcomeChange[] = [];
+  for (const doc of corpus) {
+    const keys = new Set([...Object.keys(before[doc.docId] ?? {}), ...Object.keys(after[doc.docId] ?? {})]);
+    for (const key of keys) {
+      const was = before[doc.docId]?.[key] ?? "ACCEPTABLE";
+      const now = after[doc.docId]?.[key] ?? "ACCEPTABLE";
+      if (was !== now) changes.push({ docId: doc.docId, key, before: was, after: now, gold: doc.labels[key] ?? null });
+    }
+  }
+  return changes;
 }
