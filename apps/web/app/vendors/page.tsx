@@ -8,8 +8,7 @@ import type { Me, VendorRow } from "@/lib/types";
 import { Icon } from "@/components/icons";
 import { Empty, Monogram, Skeleton, useToast } from "@/components/primitives";
 import { useRequireLogin } from "@/components/session";
-import { COLUMNS, FILTERS, cleanView, needsAttention, sameView, useVendorView, visibleRows, type ViewState } from "@/components/vendor-table";
-import { ColumnsModal, SaveViewModal, type SavedView } from "@/components/vendor-views";
+import { COLUMNS, ColumnsModal, FILTERS, SaveViewModal, cleanView, needsAttention, sameView, useVendorView, visibleRows, type SavedView, type ViewState } from "@/components/vendor-table";
 
 const LIFECYCLE_ROLES = ["PROCUREMENT", "ADMIN"];
 type Dialog = "columns" | "save" | null;
