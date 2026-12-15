@@ -49,7 +49,7 @@ Sign in at `/login` as any seeded person. Demo sign-in is on outside production;
 5. **Eve (Executive)** → only she can accept a Critical finding, and her sign-off waits for every other review.
 6. **Priya (Procurement)** → Approve Vendor unlocks only when the gate is clear. Then open the Approval Package (print to PDF or download Markdown).
 7. **Metrics** → live vs. baseline by tier, where time goes, kill criteria, and gold-set + live reviewer agreement.
-8. **Vendors** → every vendor's standing, residual risk, reassessment date and next evidence expiry. Priya can Reassess a vendor in one click or Export CSV.
+8. **Vendors** → every vendor's standing, residual risk, reassessment date and next evidence expiry. Sort by any column, pick Columns, and Save View to keep the setup. Priya can Reassess a vendor in one click or Export CSV.
 9. **Documents tab** on any request → the extracted text with every finding highlighted in place.
 10. **Leo** → Brightline HR → Redline downloads a Word file with the playbook changes as tracked changes.
 11. **Dana** → Withdraw any open request she raised.

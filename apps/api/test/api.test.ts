@@ -361,3 +361,26 @@ describe("playbook editor", () => {
     }
   });
 });
+
+describe("saved views", () => {
+  it("keeps each reviewer's views private and validates their shape", async () => {
+    const dana = await login("dana@example.com");
+    const leo = await login("leo@example.com");
+    const sam = await login("sam@example.com");
+    const state = { filter: "attention", sort: "reassessBy", dir: "asc", columns: ["tier", "standing"], query: "" };
+    const name = `Due ${Date.now()}`;
+    expect((await app.inject({ method: "GET", url: "/api/views?page=vendors", headers: dana })).statusCode).toBe(403);
+    expect((await app.inject({ method: "POST", url: "/api/views", payload: { page: "vendors", name, state: { ...state, extra: 1 } }, headers: leo })).statusCode).toBe(400);
+    const created = await app.inject({ method: "POST", url: "/api/views", payload: { page: "vendors", name, state }, headers: leo });
+    expect(created.statusCode).toBe(201);
+    const { id } = created.json();
+    expect((await app.inject({ method: "POST", url: "/api/views", payload: { page: "vendors", name, state }, headers: leo })).statusCode).toBe(409);
+    expect((await app.inject({ method: "GET", url: "/api/views?page=vendors", headers: sam })).json()).not.toContainEqual(expect.objectContaining({ id }));
+    expect((await app.inject({ method: "PUT", url: `/api/views/${id}`, payload: { state }, headers: sam })).statusCode).toBe(404);
+    expect((await app.inject({ method: "DELETE", url: `/api/views/${id}`, headers: sam })).statusCode).toBe(404);
+    expect((await app.inject({ method: "PUT", url: `/api/views/${id}`, payload: { state: { ...state, dir: "desc" } }, headers: leo })).statusCode).toBe(200);
+    expect((await app.inject({ method: "GET", url: "/api/views?page=vendors", headers: leo })).json()).toContainEqual({ id, name, state: { ...state, dir: "desc" } });
+    expect((await app.inject({ method: "DELETE", url: `/api/views/${id}`, headers: leo })).statusCode).toBe(200);
+    expect((await app.inject({ method: "GET", url: "/api/views?page=vendors", headers: leo })).json()).not.toContainEqual(expect.objectContaining({ id }));
+  });
+});

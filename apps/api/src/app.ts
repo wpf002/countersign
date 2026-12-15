@@ -15,6 +15,7 @@ import * as lifecycle from "./lifecycle.js";
 import { markNotificationsSeen, notificationsFor, redactPortalLinks } from "./notifications.js";
 import * as playbook from "./playbook.js";
 import * as svc from "./service.js";
+import * as views from "./views.js";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -275,6 +276,10 @@ export async function buildApp(opts: AppOptions) {
     reviewerOnly(req);
     return svc.evalReport(ctx);
   });
+  app.get("/api/views", async (req) => views.listViews(ctx, auth(req), views.pageSchema.parse(req.query).page));
+  app.post("/api/views", async (req, reply) => reply.code(201).send(await views.createView(ctx, auth(req), views.createViewSchema.parse(req.body))));
+  app.put("/api/views/:id", async (req) => views.updateView(ctx, auth(req), idParam(req), views.updateViewSchema.parse(req.body).state));
+  app.delete("/api/views/:id", async (req) => views.deleteView(ctx, auth(req), idParam(req)));
   app.get("/api/playbook", async (req) => playbook.playbookView(ctx, auth(req)));
   app.get("/api/playbook/versions/:number", async (req) => {
     const { number } = z.object({ number: z.coerce.number().int().positive() }).parse(req.params);

@@ -2,39 +2,59 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { api, date } from "@/lib/api";
-import type { Me, VendorRow, VendorStanding } from "@/lib/types";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api } from "@/lib/api";
+import type { Me, VendorRow } from "@/lib/types";
 import { Icon } from "@/components/icons";
-import { Empty, Monogram, Skeleton, TierMark, useToast, useUrlParam } from "@/components/primitives";
-import { RiskLabel } from "@/components/request/rail";
+import { Empty, Monogram, Skeleton, useToast } from "@/components/primitives";
 import { useRequireLogin } from "@/components/session";
+import { COLUMNS, FILTERS, cleanView, needsAttention, sameView, useVendorView, visibleRows, type ViewState } from "@/components/vendor-table";
+import { ColumnsModal, SaveViewModal, type SavedView } from "@/components/vendor-views";
 
-const STANDING: Record<VendorStanding, [string, string]> = {
-  CURRENT: ["b-ok", "Current"],
-  DUE_SOON: ["b-wait", "Reassess Soon"],
-  OVERDUE: ["b-risk", "Reassess Overdue"],
-  IN_REVIEW: ["b-accent", "In Review"],
-  REJECTED: ["b-neutral", "Rejected"],
-  WITHDRAWN: ["b-neutral", "Withdrawn"],
-};
-
-const FILTER_KEYS = ["all", "attention", "approved"] as const;
-type Filter = (typeof FILTER_KEYS)[number];
 const LIFECYCLE_ROLES = ["PROCUREMENT", "ADMIN"];
-const FILTERS: [Filter, string][] = [
-  ["all", "All"],
-  ["attention", "Needs Reassessment"],
-  ["approved", "Approved"],
-];
-const matches = (v: VendorRow, f: Filter) =>
-  f === "all" ? true : f === "attention" ? v.standing === "DUE_SOON" || v.standing === "OVERDUE" : ["CURRENT", "DUE_SOON", "OVERDUE"].includes(v.standing);
+type Dialog = "columns" | "save" | null;
+
+function useSavedViews(enabled: boolean) {
+  const toast = useToast();
+  const [saved, setSaved] = useState<SavedView[]>([]);
+  const [busy, setBusy] = useState(false);
+  const reload = useCallback(async () => {
+    const rows = await api<SavedView[]>("/views?page=vendors");
+    setSaved(rows.map((v) => ({ ...v, state: cleanView(v.state) })));
+  }, []);
+  useEffect(() => {
+    if (enabled) reload().catch((e: Error) => toast(e.message, true));
+  }, [enabled, reload, toast]);
+  const mutate = async <T,>(task: () => Promise<T>, done: string): Promise<T | null> => {
+    setBusy(true);
+    try {
+      const result = await task();
+      await reload();
+      toast(done);
+      return result;
+    } catch (e) {
+      toast((e as Error).message, true);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return {
+    saved,
+    busy,
+    create: (name: string, state: ViewState) => mutate(() => api<SavedView>("/views", { method: "POST", json: { page: "vendors", name, state } }), `Saved ${name}`),
+    update: (v: SavedView, state: ViewState) => mutate(() => api(`/views/${v.id}`, { method: "PUT", json: { state } }), `Updated ${v.name}`),
+    remove: (v: SavedView) => mutate(() => api(`/views/${v.id}`, { method: "DELETE" }), `Deleted ${v.name}`),
+  };
+}
 
 export default function Vendors() {
   const me = useRequireLogin();
   const [rows, setRows] = useState<VendorRow[] | null>(null);
-  const [filter, setFilter] = useUrlParam<Filter>("show", FILTER_KEYS, "all");
   const [loadError, setLoadError] = useState("");
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const { view, viewId, setView } = useVendorView();
+  const views = useSavedViews(Boolean(me));
   useEffect(() => {
     if (!me) return;
     api<VendorRow[]>("/vendors")
@@ -44,71 +64,165 @@ export default function Vendors() {
         setRows([]);
       });
   }, [me]);
+  const shown = useMemo(() => visibleRows(rows ?? [], view), [rows, view]);
   if (!me) return null;
-  const shown = (rows ?? []).filter((v) => matches(v, filter));
-  const attention = (rows ?? []).filter((v) => matches(v, "attention")).length;
+
+  const active = views.saved.find((v) => v.id === viewId) ?? null;
+  const dirty = active ? !sameView(active.state, view) : false;
+  const attention = (rows ?? []).filter(needsAttention).length;
+  const change = (patch: Partial<ViewState>) => setView({ ...view, ...patch }, viewId);
+  const sortBy = (key: string) => change({ sort: key, dir: view.sort === key && view.dir === "asc" ? "desc" : "asc" });
 
   return (
     <main className="page">
       <div className="page-head">
         <h1>Vendors</h1>
-        <a href="/api/vendors/export" className="btn" download>
-          <Icon name="download" />
-          Export CSV
-        </a>
+        <div className="btn-group">
+          <button type="button" className="btn" onClick={() => setDialog("columns")}>
+            Columns
+          </button>
+          <button type="button" className="btn" onClick={() => setDialog("save")}>
+            {dirty ? "Save Changes" : "Save View"}
+          </button>
+          <a href="/api/vendors/export" className="btn" download>
+            <Icon name="download" />
+            Export CSV
+          </a>
+        </div>
       </div>
       <section className="card">
-        <div className="card-head">
-          <div className="filters" role="group" aria-label="Filter vendors">
-            {FILTERS.map(([f, label]) => (
-              <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
-                {label}
-                {f === "attention" && attention > 0 && <span className="muted tnum"> {attention}</span>}
-              </button>
-            ))}
-          </div>
-          <span className="muted small tnum">{shown.length} Shown</span>
-        </div>
+        <ViewBar view={view} saved={views.saved} active={active} dirty={dirty} attention={attention} shown={shown.length} setView={setView} onQuery={(query) => change({ query })} />
         {rows === null ? (
           <Skeleton />
         ) : shown.length === 0 ? (
-          <Empty icon="building" title={loadError || (filter === "attention" ? "Nothing Due" : "No Vendors Yet")}>
-            <Link href="/requests/new" className="btn primary">
-              New Request
-            </Link>
-          </Empty>
+          <NoVendors view={view} error={loadError} onClear={() => change({ query: "" })} />
         ) : (
-          <div className="table-wrap">
-            <table className="cards">
-              <thead>
-                <tr>
-                  <th>Vendor</th>
-                  <th>Tier</th>
-                  <th>Standing</th>
-                  <th>Risk</th>
-                  <th className="num">Reassess By</th>
-                  <th className="num">Next Evidence Expiry</th>
-                  <th className="num">Requests</th>
-                  <th>
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((v) => (
-                  <VendorRowView key={v.id} vendor={v} me={me} />
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <VendorTable rows={shown} me={me} view={view} onSort={sortBy} />
         )}
       </section>
+      {dialog === "columns" && <ColumnsModal columns={view.columns} onChange={(next) => change({ columns: next })} onClose={() => setDialog(null)} />}
+      {dialog === "save" && (
+        <SaveViewModal
+          active={active}
+          dirty={dirty}
+          busy={views.busy}
+          onClose={() => setDialog(null)}
+          onCreate={async (name) => {
+            const created = await views.create(name, view);
+            if (!created) return;
+            setView(view, created.id);
+            setDialog(null);
+          }}
+          onUpdate={async () => {
+            if (active && (await views.update(active, view))) setDialog(null);
+          }}
+          onDelete={async () => {
+            if (!active || !(await views.remove(active))) return;
+            setView(view, null);
+            setDialog(null);
+          }}
+        />
+      )}
     </main>
   );
 }
 
-function VendorRowView({ vendor: v, me }: { vendor: VendorRow; me: Me }) {
-  const [cls, label] = STANDING[v.standing];
+function NoVendors({ view, error, onClear }: { view: ViewState; error: string; onClear: () => void }) {
+  return (
+    <Empty icon="building" title={error || (view.query ? "No Matches" : view.filter === "attention" ? "Nothing Due" : "No Vendors Yet")}>
+      {view.query ? (
+        <button type="button" className="btn" onClick={onClear}>
+          Clear Search
+        </button>
+      ) : (
+        <Link href="/requests/new" className="btn primary">
+          New Request
+        </Link>
+      )}
+    </Empty>
+  );
+}
+
+function ViewBar({ view, saved, active, dirty, attention, shown, setView, onQuery }: {
+  view: ViewState;
+  saved: SavedView[];
+  active: SavedView | null;
+  dirty: boolean;
+  attention: number;
+  shown: number;
+  setView: (view: ViewState, viewId: string | null) => void;
+  onQuery: (query: string) => void;
+}) {
+  return (
+    <div className="card-head">
+      <div className="filters" role="group" aria-label="Views">
+        {FILTERS.map(([f, label]) => (
+          <button key={f} aria-pressed={!active && view.filter === f} onClick={() => setView({ ...view, filter: f }, null)}>
+            {label}
+            {f === "attention" && attention > 0 && <span className="muted tnum"> {attention}</span>}
+          </button>
+        ))}
+        {saved.map((v) => (
+          <button key={v.id} aria-pressed={active?.id === v.id} onClick={() => setView(v.state, v.id)}>
+            {v.name}
+            {active?.id === v.id && dirty && <span className="muted"> Edited</span>}
+          </button>
+        ))}
+      </div>
+      <div className="row">
+        <label htmlFor="vendor-search" className="sr-only">
+          Search Vendors
+        </label>
+        <input id="vendor-search" type="search" className="table-search" placeholder="Search" value={view.query} onChange={(e) => onQuery(e.target.value)} />
+        <span className="muted small tnum">{shown} Shown</span>
+      </div>
+    </div>
+  );
+}
+
+function VendorTable({ rows, me, view, onSort }: { rows: VendorRow[]; me: Me; view: ViewState; onSort: (key: string) => void }) {
+  const columns = COLUMNS.filter((c) => view.columns.includes(c.key));
+  const ariaSort = (key: string) => (view.sort === key ? (view.dir === "asc" ? "ascending" : "descending") : undefined);
+  return (
+    <div className="table-wrap">
+      <table className="cards">
+        <thead>
+          <tr>
+            <th aria-sort={ariaSort("name")}>
+              <SortButton label="Vendor" active={view.sort === "name"} dir={view.dir} onClick={() => onSort("name")} />
+            </th>
+            {columns.map((c) => (
+              <th key={c.key} className={c.numeric ? "num" : undefined} aria-sort={ariaSort(c.key)}>
+                <SortButton label={c.label} active={view.sort === c.key} dir={view.dir} onClick={() => onSort(c.key)} />
+              </th>
+            ))}
+            <th>
+              <span className="sr-only">Actions</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((v) => (
+            <VendorRowView key={v.id} vendor={v} me={me} columns={columns} />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function SortButton({ label, active, dir, onClick }: { label: string; active: boolean; dir: "asc" | "desc"; onClick: () => void }) {
+  return (
+    <button type="button" className={`sort-btn${active ? " on" : ""}`} onClick={onClick}>
+      {label}
+      <span className="sort-mark" aria-hidden="true">
+        {active ? (dir === "asc" ? "↑" : "↓") : "↕"}
+      </span>
+    </button>
+  );
+}
+
+function VendorRowView({ vendor: v, me, columns }: { vendor: VendorRow; me: Me; columns: typeof COLUMNS }) {
   const router = useRouter();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
@@ -140,29 +254,11 @@ function VendorRowView({ vendor: v, me }: { vendor: VendorRow; me: Me }) {
           </div>
         </div>
       </td>
-      <td data-label="Tier">
-        <TierMark tier={v.latest.tier} />
-      </td>
-      <td data-label="Standing">
-        <span className={`badge ${cls}`}>{label}</span>
-      </td>
-      <td data-label="Risk">
-        <RiskLabel risk={v.residualRisk} />
-      </td>
-      <td data-label="Reassess By" className="num">
-        {v.reassessBy ? (
-          <>
-            <div>{date(v.reassessBy)}</div>
-            {v.daysUntilReassess != null && (
-              <div className="muted small">{v.daysUntilReassess < 0 ? `${-v.daysUntilReassess}d late` : `${v.daysUntilReassess}d left`}</div>
-            )}
-          </>
-        ) : (
-          <span className="muted">–</span>
-        )}
-      </td>
-      <td data-label="Next Evidence Expiry" className="num">{v.nextEvidenceExpiry ? date(v.nextEvidenceExpiry) : <span className="muted">–</span>}</td>
-      <td data-label="Requests" className="num">{v.requestCount}</td>
+      {columns.map((c) => (
+        <td key={c.key} data-label={c.label} className={c.numeric ? "num" : undefined}>
+          {c.render(v)}
+        </td>
+      ))}
       <td className="num">
         {canReassess && (
           <button className="btn sm" onClick={reassess} disabled={busy} aria-busy={busy} aria-label={`Reassess ${v.name}`}>

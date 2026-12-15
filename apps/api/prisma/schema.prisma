@@ -110,8 +110,9 @@ model User {
   createdAt           DateTime  @default(now())
   notificationsSeenAt DateTime?
 
-  requests VendorRequest[] @relation("requester")
-  tasks    ReviewTask[]
+  requests   VendorRequest[] @relation("requester")
+  tasks      ReviewTask[]
+  savedViews SavedView[]
 }
 
 model Vendor {
@@ -354,4 +355,18 @@ model PlaybookVersion {
   evaluation  Json?
   publishedBy String
   createdAt   DateTime @default(now())
+}
+
+/// A named filter, sort and column set a user saved on a list page.
+model SavedView {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  page      String
+  name      String
+  state     Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, page, name])
 }
