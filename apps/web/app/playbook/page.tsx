@@ -39,12 +39,10 @@ function publishBlocker(edited: number, check: CheckResult | null, note: string)
   return null;
 }
 
-export default function PlaybookPage() {
-  const me = useRequireLogin();
+function usePlaybook(enabled: boolean) {
   const toast = useToast();
   const [view, setView] = useState<View | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [selected, setSelected] = useState("LIABILITY_CAP");
   const [check, setCheck] = useState<CheckResult | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -57,12 +55,8 @@ export default function PlaybookPage() {
     setNote("");
   }, []);
   useEffect(() => {
-    if (me) load().catch((e: Error) => toast(e.message, true));
-  }, [me, load, toast]);
-
-  const edited = useMemo(() => (view && draft ? editedClauses(draft, view.active, view.fields) : new Set<string>()), [view, draft]);
-  const titles = useMemo(() => new Map(draft?.clauses.map((c) => [c.key, c.title]) ?? []), [draft]);
-  if (!me) return null;
+    if (enabled) load().catch((e: Error) => toast(e.message, true));
+  }, [enabled, load, toast]);
 
   const change = (next: (d: Draft) => Draft) => {
     setDraft((d) => (d ? next(d) : d));
@@ -92,11 +86,55 @@ export default function PlaybookPage() {
       setNote(`Restore v${n}`);
       toast(`Loaded v${n}. Check, then publish to restore it.`);
     });
+  return { view, draft, check, note, setNote, busy, change, runCheck, publish, loadVersion };
+}
 
-  const readOnly = !view?.canEdit;
+function CheckCard({ busy, edited, check, titles, note, setNote, blocker, onCheck, onPublish }: {
+  busy: boolean;
+  edited: number;
+  check: CheckResult | null;
+  titles: Map<string, string>;
+  note: string;
+  setNote: (note: string) => void;
+  blocker: string | null;
+  onCheck: () => void;
+  onPublish: () => void;
+}) {
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2 style={{ fontSize: 18 }}>Gold-Set Check</h2>
+        <button type="button" className="btn sm" disabled={busy || !edited} title={edited ? undefined : "No changes"} onClick={onCheck}>
+          Check
+        </button>
+      </div>
+      <div className="card-pad stack">
+        {check ? <CheckSummary result={check} titles={titles} /> : <span className="muted small">{edited ? "Not Checked" : "No Edits"}</span>}
+        <div className="field">
+          <label htmlFor="note">Change Note</label>
+          <input id="note" type="text" maxLength={500} placeholder="Raise cyber cover to $10M" value={note} onChange={(e) => setNote(e.target.value)} />
+        </div>
+      </div>
+      <div className="card-foot">
+        <span title={blocker ?? undefined}>
+          <button type="button" className="btn primary" disabled={busy || blocker !== null} onClick={onPublish}>
+            Publish
+          </button>
+        </span>
+      </div>
+    </section>
+  );
+}
+
+export default function PlaybookPage() {
+  const me = useRequireLogin();
+  const [selected, setSelected] = useState("LIABILITY_CAP");
+  const { view, draft, check, note, setNote, busy, change, runCheck, publish, loadVersion } = usePlaybook(Boolean(me));
+  const edited = useMemo(() => (view && draft ? editedClauses(draft, view.active, view.fields) : new Set<string>()), [view, draft]);
+  const titles = useMemo(() => new Map(draft?.clauses.map((c) => [c.key, c.title]) ?? []), [draft]);
+  if (!me) return null;
+
   const clause = draft?.clauses.find((c) => c.key === selected);
-  const blocker = publishBlocker(edited.size, check, note);
-
   return (
     <main className="page">
       <div className="page-head">
@@ -120,7 +158,7 @@ export default function PlaybookPage() {
               clause={clause}
               fields={view.fields}
               limits={draft.limits}
-              readOnly={readOnly}
+              readOnly={!view.canEdit}
               onClause={(patch) => change((d) => ({ ...d, clauses: d.clauses.map((c) => (c.key === clause.key ? { ...c, ...patch } : c)) }))}
               onLimit={(key, value) => change((d) => ({ ...d, limits: { ...d.limits, [key]: value } }))}
               onLaw={(preferredLaw) => change((d) => ({ ...d, limits: { ...d.limits, preferredLaw } }))}
@@ -128,28 +166,7 @@ export default function PlaybookPage() {
           </section>
           <aside className="rail">
             {view.canEdit && (
-              <section className="card">
-                <div className="card-head">
-                  <h2 style={{ fontSize: 18 }}>Gold-Set Check</h2>
-                  <button type="button" className="btn sm" disabled={busy || !edited.size} title={edited.size ? undefined : "No changes"} onClick={runCheck}>
-                    Check
-                  </button>
-                </div>
-                <div className="card-pad stack">
-                  {check ? <CheckSummary result={check} titles={titles} /> : <span className="muted small">{edited.size ? "Not Checked" : "No Edits"}</span>}
-                  <div className="field">
-                    <label htmlFor="note">Change Note</label>
-                    <input id="note" type="text" maxLength={500} placeholder="Raise cyber cover to $10M" value={note} onChange={(e) => setNote(e.target.value)} />
-                  </div>
-                </div>
-                <div className="card-foot">
-                  <span title={blocker ?? undefined}>
-                    <button type="button" className="btn primary" disabled={busy || blocker !== null} onClick={publish}>
-                      Publish
-                    </button>
-                  </span>
-                </div>
-              </section>
+              <CheckCard busy={busy} edited={edited.size} check={check} titles={titles} note={note} setNote={setNote} blocker={publishBlocker(edited.size, check, note)} onCheck={runCheck} onPublish={publish} />
             )}
             <section className="card">
               <div className="card-head">
