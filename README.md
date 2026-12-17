@@ -55,6 +55,9 @@ Sign in at `/login` as any seeded person. Demo sign-in is on outside production;
 11. **Dana** → Withdraw any open request she raised.
 12. **Bell** next to your name → messages sent to you or your review team since you last looked.
 13. **Leo** → Playbook → change a threshold (Breach Notification, Preferred Notice 24), Check to see which gold-set outcomes move, then Publish with a note. New contracts are reviewed with the new version.
+14. **Vendor portal** on Brightline HR → Import CAIQ with `fixtures/caiq-sample.csv` fills the blank questions.
+15. **Vendors** → Pinecrest shows its insurance certificate Requested: the renewal sweep emailed the vendor a fresh link 40 days before expiry. Signals → Scan Now checks a vendor's domain.
+16. **Metrics** → Peers compares your cycle times and clause acceptance with other organizations once three contribute.
 
 Press ⌘K anywhere to jump to a page or request.
 
@@ -92,6 +95,8 @@ Every task status change is an event. Elapsed time is split into one bucket per 
 - Vendor portal uses a 256-bit random token stored as a SHA-256 hash, 30-day expiry, rate limited. Tokens are redacted from the Outbox view.
 - Uploads: 15 MB cap, type decided by magic bytes, not the client's mimetype. SHA-256 recorded for every version.
 - Append-only audit log of every action, including SSO sign-ins.
+- Tenancy: each request runs as the signed-in user's organization, or the organization a portal link belongs to. The Prisma client adds that organization to every query and to every row it creates; child records are filtered through their parent. Anonymous callers can't read tenant data. Sweeps run once per organization.
+- Domain scans resolve the name first and refuse private, loopback and link-local addresses, then connect to the vetted IP.
 - SSO: OIDC authorization code flow with PKCE, state and nonce, ID token verified against the issuer's keys. Unverified emails are refused. `NODE_ENV=production` won't start without `OIDC_ISSUER` or with `DEMO_LOGIN=true`.
 - Documents: with `S3_BUCKET` set, file bytes go to a private bucket with server-side encryption and download through 5-minute signed URLs from the bucket's own origin. Without it (development only) bytes stay in Postgres, AES-256-GCM encrypted. Extracted text is always AES-256-GCM encrypted with `FILE_ENCRYPTION_KEY` (`openssl rand -base64 32`). Losing the key loses the text.
 - Key rotation: move the old key to `FILE_ENCRYPTION_KEY_PREVIOUS`, set a new `FILE_ENCRYPTION_KEY`, run `pnpm --filter @countersign/api rotate-key`, then drop the previous key.
@@ -148,4 +153,4 @@ Register `http://localhost:3000/api/auth/oidc/callback` (or `${WEB_ORIGIN}/api/a
 
 ## Not Built Yet
 
-Trust-center import, SIG/CAIQ mapping, ERP/CLM sync (approvals post as a Jira-shaped ticket to a webhook instead), multi-tenant isolation.
+SIG Lite mapping (licensed question set), SafeBase and Whistic import (partner-gated APIs), Zip sync (approvals post the ticket payload to `TICKET_WEBHOOK_URL` instead). Details in [docs/roadmap.md](docs/roadmap.md).

@@ -35,15 +35,21 @@ Verified with core unit tests, API integration tests against Postgres, a product
 | Playbook | Legal and admins edit clause text, thresholds and on/off per clause on the Playbook page. Check scores the draft on the gold set and lists every outcome it changes. Publish is refused when the draft would miss a gold escalation or drop precision below the bar. Each version is kept, findings and packages record the version used, and an old version can be loaded and republished. |
 | Vendors | Sort any column, search by name, domain or reference, and choose columns. Each reviewer saves named views (filter, search, sort, columns), updates or deletes them, and the current state lives in the URL so links and refresh keep it. |
 
-Remaining:
+| Questionnaires | Vendors import a completed CAIQ v4 (CSV) on the portal. Answers map to our questions through CCM control IDs (`packages/core/src/caiq.ts`) and fill only blank questions; a mix of Yes and No on one control becomes Partial. |
+| Evidence reuse | A new request for a vendor copies its newest current SOC 2, ISO 27001, pen test, insurance, BCP and bridge letter from earlier requests, skipping anything within 30 days of expiry, and re-runs the security review. |
+| ServiceNow | Approval opens a record through the Table API and links its number on the request. The sweep reads its state back until it closes. |
 
-1. SIG Lite and CAIQ question mapping, so vendors can reuse existing answers.
-2. Trust-center import (SafeBase, Whistic profiles) to skip re-uploads.
-3. Live Zip and ServiceNow sync in place of the ticket payload.
+Not built:
 
-## v2.0 (Exceed)
+- **SIG Lite mapping.** Shared Assessments licenses the question set; mapping needs a licensed copy.
+- **SafeBase and Whistic import.** Both APIs are partner-gated. Evidence reuse covers repeat vendors until there's access.
+- **Zip sync.** Zip's API isn't public. Approvals still post the ticket payload to `TICKET_WEBHOOK_URL`, which Zip can receive.
 
-1. Outside-in signals (ratings feed or own scan) attached to the vendor record between reassessments.
-2. Evidence-expiry automation: request the new SOC 2 from the vendor before the old one lapses.
-3. Multi-tenant isolation and per-tenant policy.
-4. Benchmarks across tenants: median cycle time by tier and clause acceptance rates.
+## v2.0 (Built)
+
+| Area | Shipped |
+|---|---|
+| Outside-in signals | Scan Now checks the vendor's domain for TLS expiry, HSTS, SPF and DMARC (private addresses refused). Approved vendors are rescanned weekly and a worse result posts to Slack. Shown in the Signals column on Vendors. |
+| Evidence expiry | 60, 30 and 7 days before a SOC 2, ISO 27001, insurance, pen test or bridge letter lapses, the vendor gets a fresh portal link to upload the new one. The upload closes the renewal. Shown as Requested on Vendors. |
+| Multi-tenant | Every user, vendor, request, audit entry, outbox message, baseline and playbook version belongs to one organization. The Prisma client scopes every query to the caller's organization (`apps/api/src/tenancy.ts`) and refuses tenant data to anonymous callers. New SSO users join the organization that lists their email domain. Admins set the Fast Lane sample rate per organization. |
+| Benchmarks | Metrics → Peers shows your median cycle time per tier and the share of flagged clauses signed as written next to the pooled figure for other organizations. Peer figures need at least three contributing organizations and never name them. An organization that turns sharing off sees no peer figures. |
