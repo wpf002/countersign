@@ -57,13 +57,30 @@ export function isScannableDomain(domain: string): boolean {
   return HOSTNAME.test(domain) && !domain.endsWith(".local") && !domain.endsWith(".internal") && !domain.endsWith(".localhost");
 }
 
+const IPV4_OCTETS = 4;
+const OCTET_MAX = 255;
+const MAPPED_V4_PREFIX = "::ffff:";
+
+/** Blocked IPv4 ranges as [first octet, second octet low, second octet high]. */
+const BLOCKED_V4: readonly [number, number, number][] = [
+  [0, 0, OCTET_MAX], // unspecified
+  [10, 0, OCTET_MAX], // private
+  [127, 0, OCTET_MAX], // loopback
+  [169, 254, 254], // link-local
+  [172, 16, 31], // private
+  [192, 168, 168], // private
+  [100, 64, 127], // carrier-grade NAT
+];
+/** 224.0.0.0 and above is multicast or reserved. */
+const MULTICAST_FIRST_OCTET = 224;
+
 /** True for addresses a scan must never connect to: loopback, private, link-local, CGNAT, multicast, unspecified. */
 export function isPrivateAddress(ip: string): boolean {
-  const v4 = ip.startsWith("::ffff:") ? ip.slice(7) : ip;
+  const v4 = ip.startsWith(MAPPED_V4_PREFIX) ? ip.slice(MAPPED_V4_PREFIX.length) : ip;
   const parts = v4.split(".").map(Number);
-  if (parts.length === 4 && parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)) {
+  if (parts.length === IPV4_OCTETS && parts.every((n) => Number.isInteger(n) && n >= 0 && n <= OCTET_MAX)) {
     const [a, b] = parts as [number, number, number, number];
-    return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+    return a >= MULTICAST_FIRST_OCTET || BLOCKED_V4.some(([first, low, high]) => a === first && b >= low && b <= high);
   }
   const v6 = ip.toLowerCase();
   return v6 === "::" || v6 === "::1" || v6.startsWith("fc") || v6.startsWith("fd") || v6.startsWith("fe80") || v6.startsWith("ff");
