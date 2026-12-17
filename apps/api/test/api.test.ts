@@ -397,19 +397,20 @@ describe("evidence renewals", () => {
   it("asks the vendor before evidence lapses, reminds once per stage, and takes the new file on the closed request", async () => {
     const dana = await login("dana@example.com");
     const name = `Renewal Vendor ${Date.now()}`;
+    const contact = `trust-${Date.now()}@renewal.example`;
     const { id } = (await app.inject({ method: "POST", url: "/api/requests", payload: { ...intake, vendorName: name }, headers: dana })).json();
     const start = new Date();
     await db.vendorRequest.update({ where: { id }, data: { status: "APPROVED", closedAt: start } });
-    await db.vendorInvite.create({ data: { requestId: id, email: "trust@renewal.example", tokenHash: `old-${id}`, expiresAt: new Date(start.getTime() + 30 * DAY) } });
+    await db.vendorInvite.create({ data: { requestId: id, email: contact, tokenHash: `old-${id}`, expiresAt: new Date(start.getTime() + 30 * DAY) } });
     const soc = await db.document.create({
       data: { requestId: id, type: "SOC2", name: "soc2-2026.pdf", mimeType: "application/pdf", size: 1, sha256: "x", version: 1, text: "", uploadedBy: "seed", expiresAt: new Date(start.getTime() + 45 * DAY) },
     });
-    const emails = () => db.outbox.findMany({ where: { to: "trust@renewal.example" }, orderBy: { createdAt: "asc" } });
+    const emails = () => db.outbox.findMany({ where: { to: contact }, orderBy: { createdAt: "asc" } });
 
     await renewalSweep({ ...ctx, now: () => start });
     await renewalSweep({ ...ctx, now: () => start });
     let renewal = await db.evidenceRenewal.findUniqueOrThrow({ where: { sourceDocumentId: soc.id } });
-    expect(renewal).toMatchObject({ stage: 1, email: "trust@renewal.example", fulfilledAt: null });
+    expect(renewal).toMatchObject({ stage: 1, email: contact, fulfilledAt: null });
     expect((await emails()).map((m) => m.subject)).toEqual([`${name}: updated SOC 2 report needed by ${soc.expiresAt!.toISOString().slice(0, 10)}`]);
 
     const later = new Date(start.getTime() + 40 * DAY);
