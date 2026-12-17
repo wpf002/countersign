@@ -5,9 +5,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { DomainObservations } from "@countersign/core";
 import { buildApp } from "../src/app.js";
 import { createDb } from "../src/db.js";
 import { loadEnv } from "../src/env.js";
+import { UnscannableDomain, scanDomain } from "../src/lib/domain-scan.js";
 import { renewalSweep } from "../src/renewals.js";
 import { FIX, intake, multipart, sessionCache } from "./helpers.js";
 
@@ -31,12 +33,15 @@ const fakeAi = async (_s: string, user: string) => {
 };
 
 beforeAll(async () => {
-  ({ app, ctx } = await buildApp({ db, env, complete: fakeAi }));
+  ({ app, ctx } = await buildApp({ db, env, complete: fakeAi, scanDomain: async () => observed }));
 });
 afterAll(async () => {
   await app.close();
   await db.$disconnect();
 });
+
+const healthyDomain = { tlsDaysLeft: 200, tlsError: null, hsts: true, spf: true, dmarcPolicy: "reject" as const };
+let observed: DomainObservations = healthyDomain;
 
 const login = sessionCache(() => app, ORIGIN);
 
@@ -429,5 +434,36 @@ describe("evidence renewals", () => {
     renewal = await db.evidenceRenewal.findUniqueOrThrow({ where: { sourceDocumentId: soc.id } });
     expect(renewal.fulfilledAt).not.toBeNull();
     expect((await app.inject({ method: "GET", url: `/api/portal/${token}` })).json().renewals).toEqual([]);
+  });
+});
+
+describe("outside-in signals", () => {
+  it("scans a vendor's domain for reviewers and alerts security when it gets worse", async () => {
+    const dana = await login("dana@example.com");
+    const sam = await login("sam@example.com");
+    const name = `Signal Vendor ${Date.now()}`;
+    const { id } = (await app.inject({ method: "POST", url: "/api/requests", payload: { ...intake, vendorName: name, vendorDomain: "signal-vendor.example" }, headers: dana })).json();
+    const vendorId = (await db.vendorRequest.findUniqueOrThrow({ where: { id } })).vendorId;
+
+    expect((await app.inject({ method: "POST", url: `/api/vendors/${vendorId}/signals`, headers: dana })).statusCode).toBe(403);
+    observed = healthyDomain;
+    const first = await app.inject({ method: "POST", url: `/api/vendors/${vendorId}/signals`, headers: sam });
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toMatchObject({ domain: "signal-vendor.example", status: "PASS", error: null });
+
+    observed = { ...healthyDomain, tlsDaysLeft: -2, dmarcPolicy: null };
+    const second = (await app.inject({ method: "POST", url: `/api/vendors/${vendorId}/signals`, headers: sam })).json();
+    expect(second.status).toBe("FAIL");
+    expect(second.signals.find((s: { key: string }) => s.key === "TLS").detail).toBe("Expired 2 days ago");
+    const alert = await db.outbox.findFirst({ where: { subject: `${name}: outside-in signals went from PASS to FAIL` } });
+    expect(alert?.body).toContain("No DMARC record");
+
+    expect((await app.inject({ method: "GET", url: `/api/vendors/${vendorId}/signals`, headers: sam })).json().status).toBe("FAIL");
+    const row = ((await app.inject({ method: "GET", url: "/api/vendors", headers: sam })).json() as { name: string; signals: { status: string } | null }[]).find((v) => v.name === name);
+    expect(row?.signals?.status).toBe("FAIL");
+  });
+
+  it("refuses to probe hosts that aren't public domains", async () => {
+    for (const host of ["localhost", "169.254.169.254", "db.internal"]) await expect(scanDomain(host)).rejects.toBeInstanceOf(UnscannableDomain);
   });
 });

@@ -555,3 +555,6 @@ blockquote.cite::before { content: "\201C"; position: absolute; left: -2px; top:
 th.num .sort-btn { flex-direction: row-reverse; }
 .table-search { width: 200px; min-height: 32px; }
 @media (max-width: 720px) { .table-search { width: 100%; } }
+.signal-btn { min-height: 32px; padding: 0 var(--s-2); }
+.signal-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.signal-list li { display: grid; grid-template-columns: 150px 1fr; align-items: baseline; gap: var(--s-3); }

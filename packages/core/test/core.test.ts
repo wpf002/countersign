@@ -2,6 +2,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  domainSignals,
+  isPrivateAddress,
+  isScannableDomain,
+  worstSignal,
   renewalAction,
   renewalStage,
   approvalGate,
@@ -509,5 +513,26 @@ describe("evidence renewals", () => {
     expect(renewalAction(inDays(3), now, 2)).toBe("REMIND");
     expect(renewalAction(inDays(3), now, 3)).toBeNull();
     expect(renewalAction(inDays(5), now, 0)).toBe("REQUEST");
+  });
+});
+
+describe("outside-in signals", () => {
+  const healthy = { tlsDaysLeft: 200, tlsError: null, hsts: true, spf: true, dmarcPolicy: "reject" as const };
+
+  it("passes a well-configured domain and flags each gap with its own status", () => {
+    expect(worstSignal(domainSignals(healthy))).toBe("PASS");
+    const weak = domainSignals({ ...healthy, tlsDaysLeft: 10, hsts: false, dmarcPolicy: "none" });
+    expect(Object.fromEntries(weak.map((s) => [s.key, s.status]))).toEqual({ TLS: "WARN", HSTS: "WARN", SPF: "PASS", DMARC: "WARN" });
+    expect(worstSignal(weak)).toBe("WARN");
+    const broken = domainSignals({ ...healthy, tlsDaysLeft: -3, dmarcPolicy: null });
+    expect(broken.find((s) => s.key === "TLS")).toMatchObject({ status: "FAIL", detail: "Expired 3 days ago" });
+    expect(worstSignal(broken)).toBe("FAIL");
+  });
+
+  it("only scans public hostnames and refuses private addresses", () => {
+    expect(isScannableDomain("northwind.example")).toBe(true);
+    for (const bad of ["localhost", "http://a.com", "a.com:8080", "a.com/x", "db.internal", "-a.com", "printer.local"]) expect(isScannableDomain(bad)).toBe(false);
+    for (const ip of ["127.0.0.1", "10.2.3.4", "172.20.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1", "0.0.0.0"]) expect(isPrivateAddress(ip)).toBe(true);
+    for (const ip of ["93.184.216.34", "172.32.0.1", "2606:4700::1111"]) expect(isPrivateAddress(ip)).toBe(false);
   });
 });

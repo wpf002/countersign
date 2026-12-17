@@ -121,8 +121,30 @@ model Vendor {
   domain    String?
   createdAt DateTime        @default(now())
   requests  VendorRequest[]
+  scans     VendorScan[]
 
   @@unique([name])
+}
+
+/// Outside-in check of the vendor's public domain (TLS, HSTS, SPF, DMARC)
+model VendorScan {
+  id        String       @id @default(cuid())
+  vendorId  String
+  vendor    Vendor       @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  domain    String
+  status    SignalStatus
+  signals   Json
+  /// set when the domain could not be resolved, so no signals were collected
+  error     String?
+  scannedAt DateTime
+
+  @@index([vendorId, scannedAt])
+}
+
+enum SignalStatus {
+  PASS
+  WARN
+  FAIL
 }
 
 model VendorRequest {

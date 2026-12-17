@@ -109,5 +109,6 @@ export interface VendorRow {
   daysUntilReassess: number | null;
   nextEvidenceExpiry: string | null;
   renewal: { type: string; requestedAt: string } | null;
+  signals: { status: "PASS" | "WARN" | "FAIL"; scannedAt: string } | null;
   residualRisk: ResidualRisk;
 }

@@ -16,6 +16,7 @@ import { markNotificationsSeen, notificationsFor, redactPortalLinks } from "./no
 import * as playbook from "./playbook.js";
 import { renewalSweep } from "./renewals.js";
 import * as svc from "./service.js";
+import * as signals from "./signals.js";
 import * as views from "./views.js";
 
 declare module "fastify" {
@@ -49,12 +50,13 @@ export interface AppOptions {
   env: Env;
   complete?: svc.Ctx["complete"];
   now?: () => Date;
+  scanDomain?: svc.Ctx["scanDomain"];
   logger?: boolean;
 }
 
 export async function buildApp(opts: AppOptions) {
   const app = Fastify({ logger: opts.logger ?? false, trustProxy: true, bodyLimit: 1024 * 1024 });
-  const ctx: svc.Ctx = { db: opts.db, env: opts.env, complete: opts.complete, now: opts.now, store: documentStoreFromEnv(opts.env) };
+  const ctx: svc.Ctx = { db: opts.db, env: opts.env, complete: opts.complete, now: opts.now, scanDomain: opts.scanDomain, store: documentStoreFromEnv(opts.env) };
 
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(cookie, { secret: opts.env.SESSION_SECRET });
@@ -241,6 +243,10 @@ export async function buildApp(opts: AppOptions) {
     return svc.ticketPayload(ctx, u, idParam(req));
   });
 
+  const scanLimit = { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } };
+  app.get("/api/vendors/:id/signals", async (req) => signals.latestScan(ctx, auth(req), idParam(req)));
+  app.post("/api/vendors/:id/signals", scanLimit, async (req) => signals.scanVendor(ctx, auth(req), idParam(req)));
+
   /* ---------------------------------------------------------------- vendor portal (token auth) */
   const portalLimit = { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } };
   const tokenParam = (req: FastifyRequest) => z.object({ token: z.string().max(80) }).parse(req.params).token;
@@ -317,7 +323,7 @@ export async function buildApp(opts: AppOptions) {
   app.post("/api/admin/sla-sweep", async (req) => {
     const u = auth(req);
     if (u.role !== "ADMIN") throw new svc.HttpError(403, "Admins only");
-    return { reminded: await svc.slaSweep(ctx), renewals: await renewalSweep(ctx) };
+    return { reminded: await svc.slaSweep(ctx), renewals: await renewalSweep(ctx), scanned: await signals.signalSweep(ctx) };
   });
   app.get("/api/health", async () => ({ ok: true, ai: !!opts.complete }));
 

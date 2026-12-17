@@ -34,6 +34,7 @@ import { encryptionKeys, type Env } from "./env.js";
 import { encryptBytes, openText, sealText } from "./lib/crypto.js";
 import { activePlaybook, goldCorpus } from "./lib/playbook-store.js";
 import type { DocumentStore } from "./lib/storage.js";
+import type { ScanDomain } from "./lib/domain-scan.js";
 import { notify } from "./lib/notify.js";
 
 export class HttpError extends Error {
@@ -49,6 +50,8 @@ export interface Ctx {
   store?: DocumentStore | null;
   complete?: Complete;
   now?: () => Date;
+  /** Outside-in domain probe; tests pass a stub so no network is touched. */
+  scanDomain?: ScanDomain;
 }
 
 const DAY = 86_400_000;
@@ -216,6 +219,7 @@ export async function listVendors(ctx: Ctx, user: User) {
           findings: { where: { supersededAt: null }, select: { key: true, title: true, outcome: true, reviewerOutcome: true, severity: true, status: true } },
         },
       },
+      scans: { select: { status: true, scannedAt: true }, orderBy: { scannedAt: "desc" }, take: 1 },
     },
     orderBy: { name: "asc" },
   });
@@ -245,6 +249,7 @@ export async function listVendors(ctx: Ctx, user: User) {
         daysUntilReassess: posture.daysUntilReassess,
         nextEvidenceExpiry: posture.nextEvidenceExpiry,
         renewal: latest.renewals[0] ?? null,
+        signals: v.scans[0] ?? null,
         residualRisk: residualRisk(latest.tier as CoreTier, gateFindings(latest.findings), latest.exceptions.length),
       },
     ];

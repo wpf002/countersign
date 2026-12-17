@@ -6,6 +6,7 @@ import { deliverPending, transportsFromEnv } from "./lib/delivery.js";
 import { ocrStatus } from "./lib/ocr.js";
 import { renewalSweep } from "./renewals.js";
 import { slaSweep } from "./service.js";
+import { signalSweep } from "./signals.js";
 
 const DELIVERY_INTERVAL_MS = 15_000;
 const SWEEP_INTERVAL_MS = 10 * 60_000;
@@ -18,6 +19,7 @@ const { app, ctx } = await buildApp({ db, env, complete, logger: true });
 const sweep = setInterval(() => {
   slaSweep(ctx).catch((e) => app.log.error(e, "SLA sweep failed"));
   renewalSweep(ctx).catch((e) => app.log.error(e, "Renewal sweep failed"));
+  signalSweep(ctx).catch((e) => app.log.error(e, "Signal sweep failed"));
 }, SWEEP_INTERVAL_MS);
 
 const transports = transportsFromEnv(env);

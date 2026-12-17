@@ -5,6 +5,7 @@ import { date, evidence, humanize } from "@/lib/api";
 import type { ResidualRisk, VendorRow, VendorStanding } from "@/lib/types";
 import { Chip, Modal, TierMark } from "./primitives";
 import { RiskLabel } from "./request/rail";
+import { SIGNAL_RANK, SignalsCell } from "./vendor-signals";
 
 export const STANDING: Record<VendorStanding, [string, string]> = {
   CURRENT: ["b-ok", "Current"],
@@ -64,6 +65,7 @@ export const COLUMNS: Column[] = [
   { key: "risk", label: "Risk", numeric: false, byDefault: true, sortValue: (v) => RISK_RANK[v.residualRisk], render: (v) => <RiskLabel risk={v.residualRisk} /> },
   { key: "reassessBy", label: "Reassess By", numeric: true, byDefault: true, sortValue: (v) => time(v.reassessBy), render: (v) => <ReassessCell vendor={v} /> },
   { key: "evidenceExpiry", label: "Next Evidence Expiry", numeric: true, byDefault: true, sortValue: (v) => time(v.nextEvidenceExpiry), render: (v) => <EvidenceCell vendor={v} /> },
+  { key: "signals", label: "Signals", numeric: false, byDefault: true, sortValue: (v) => (v.signals ? SIGNAL_RANK[v.signals.status] : null), render: (v) => <SignalsCell vendor={v} /> },
   { key: "requests", label: "Requests", numeric: true, byDefault: true, sortValue: (v) => v.requestCount, render: (v) => v.requestCount },
   { key: "status", label: "Latest Status", numeric: false, byDefault: false, sortValue: (v) => v.latest.status, render: (v) => humanize(v.latest.status) },
   { key: "closed", label: "Closed", numeric: true, byDefault: false, sortValue: (v) => time(v.latest.closedAt), render: (v) => (v.latest.closedAt ? date(v.latest.closedAt) : dash) },
