@@ -76,14 +76,16 @@ describe("single sign-on", () => {
     expect((await app.inject({ method: "POST", url: "/api/auth/login", payload: { email: "dana@example.com" } })).statusCode).toBe(404);
   });
 
-  it("signs in a new person as a requester through the code flow with PKCE", async () => {
-    const email = `sso-${Date.now()}@example.com`;
+  it("signs in a new person as a requester of the organization that owns their email domain", async () => {
+    const domain = `initech-${Date.now()}.example`;
+    await db.tenant.create({ data: { slug: domain, name: "Initech", emailDomains: [domain] } });
+    const email = `sso@${domain}`;
     const { code, state, cookie } = await startLogin(email);
     const done = await app.inject({ method: "GET", url: `/api/auth/oidc/callback?code=${encodeURIComponent(code)}&state=${state}`, headers: { cookie } });
     expect(done.statusCode).toBe(302);
     const session = done.cookies.find((c) => c.name === "cs_session")!;
     const me = (await app.inject({ method: "GET", url: "/api/auth/me", headers: { cookie: `cs_session=${session.value}` } })).json();
-    expect(me).toMatchObject({ email, name: "Sky Rivera", role: "REQUESTER" });
+    expect(me).toMatchObject({ email, name: "Sky Rivera", role: "REQUESTER", organization: "Initech" });
   });
 
   it("refuses a callback whose state doesn't match the one it issued", async () => {

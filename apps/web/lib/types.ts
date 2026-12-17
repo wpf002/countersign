@@ -3,7 +3,7 @@ export type Tier = "FAST_LANE" | "STANDARD" | "ELEVATED";
 export type Outcome = "ACCEPTABLE" | "FALLBACK" | "ESCALATE";
 export type TaskStatus = "QUEUED" | "ACTIVE" | "WAITING_VENDOR" | "DONE";
 
-export interface Me { id: string; name: string; email: string; role: Role }
+export interface Me { id: string; name: string; email: string; role: Role; organization: string }
 
 export interface ListRow {
   id: string;

@@ -36,6 +36,7 @@ import { activePlaybook, goldCorpus } from "./lib/playbook-store.js";
 import type { DocumentStore } from "./lib/storage.js";
 import type { ScanDomain } from "./lib/domain-scan.js";
 import { notify } from "./lib/notify.js";
+import { currentTenantId } from "./tenancy.js";
 import { reuseVendorEvidence } from "./lib/evidence-reuse.js";
 
 export class HttpError extends Error {
@@ -99,7 +100,7 @@ export async function createRequest(ctx: Ctx, user: User, intake: Intake) {
   const decision = classify(intake);
   const at = now(ctx);
   const vendor = await ctx.db.vendor.upsert({
-    where: { name: intake.vendorName.trim() },
+    where: { tenantId_name: { tenantId: currentTenantId(), name: intake.vendorName.trim() } },
     update: intake.vendorDomain ? { domain: intake.vendorDomain } : {},
     create: { name: intake.vendorName.trim(), domain: intake.vendorDomain },
   });
@@ -120,7 +121,8 @@ export async function createRequest(ctx: Ctx, user: User, intake: Intake) {
     },
     include: { tasks: true },
   });
-  const sampled = decision.tier === "FAST_LANE" && selectedForSampling(req.id, ctx.env.FAST_LANE_SAMPLE_RATE);
+  const tenant = await ctx.db.tenant.findUniqueOrThrow({ where: { id: req.tenantId }, select: { fastLaneSampleRate: true } });
+  const sampled = decision.tier === "FAST_LANE" && selectedForSampling(req.id, tenant.fastLaneSampleRate ?? ctx.env.FAST_LANE_SAMPLE_RATE);
   if (sampled) await ctx.db.vendorRequest.update({ where: { id: req.id }, data: { sampled } });
   await ctx.db.taskEvent.createMany({ data: req.tasks.map((t) => ({ taskId: t.id, requestId: req.id, status: "QUEUED" as const, at, actor: "system" })) });
   await audit(ctx, req.id, actorLabel(user), "request.created", { tier: decision.tier, reasons: decision.reasons, policy: decision.policyVersion });
@@ -360,6 +362,13 @@ export async function issueInvite(ctx: Ctx, requestId: string, email: string): P
   const token = randomBytes(32).toString("base64url");
   await ctx.db.vendorInvite.create({ data: { requestId, email, tokenHash: hashToken(token), expiresAt: new Date(now(ctx).getTime() + INVITE_DAYS * DAY) } });
   return `${ctx.env.WEB_ORIGIN}/portal/${token}`;
+}
+
+/** Tenant a portal token belongs to, or null for an unknown token. Runs before any tenant is set. */
+export async function tenantForToken(ctx: Ctx, token: string): Promise<string | null> {
+  if (!/^[A-Za-z0-9_-]{40,64}$/.test(token)) return null;
+  const invite = await ctx.db.vendorInvite.findUnique({ where: { tokenHash: hashToken(token) }, select: { request: { select: { tenantId: true } } } });
+  return invite?.request.tenantId ?? null;
 }
 
 export async function resolveInvite(ctx: Ctx, token: string) {
@@ -776,7 +785,7 @@ export async function importBaseline(ctx: Ctx, csv: string, source: string) {
     if (Number.isNaN(submittedAt.getTime()) || Number.isNaN(closedAt.getTime()) || closedAt < submittedAt) throw new HttpError(400, `Bad dates on ${row.reference}`);
     const num = (v?: string) => (v ? Number(v) : null);
     const data = { vendorName: row.vendor!, tier: tier as CoreTier, submittedAt, closedAt, vendorWaitDays: num(row.vendor_wait_days), reviewerMinutes: num(row.reviewer_minutes), clarificationRounds: num(row.clarification_rounds), source };
-    await ctx.db.baselineCase.upsert({ where: { reference: row.reference! }, update: data, create: { reference: row.reference!, ...data } });
+    await ctx.db.baselineCase.upsert({ where: { tenantId_reference: { tenantId: currentTenantId(), reference: row.reference! } }, update: data, create: { reference: row.reference!, ...data } });
     n++;
   }
   return n;

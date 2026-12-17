@@ -91,7 +91,7 @@ export async function playbookView(ctx: Ctx, user: User) {
 
 export async function playbookVersion(ctx: Ctx, user: User, number: number) {
   requireReviewer(user);
-  const v = await ctx.db.playbookVersion.findUnique({ where: { number } });
+  const v = await ctx.db.playbookVersion.findFirst({ where: { number } });
   if (!v) throw new HttpError(404, "Version not found");
   return { number: v.number, version: versionLabel(v.number), clauses: v.clauses, limits: v.limits };
 }

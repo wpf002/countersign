@@ -38,13 +38,23 @@ async function discover(env: Env): Promise<oidc.Configuration> {
   return oidc.discovery(issuer, env.OIDC_CLIENT_ID!, env.OIDC_CLIENT_SECRET!, undefined, insecure ? { execute: [oidc.allowInsecureRequests] } : undefined);
 }
 
+/** A new user joins the tenant that lists their email domain; a single-tenant deployment takes everyone. */
+async function tenantForEmail(db: Db, email: string) {
+  const domain = email.split("@")[1] ?? "";
+  const tenants = await db.tenant.findMany({ select: { id: true, emailDomains: true } });
+  const match = tenants.find((t) => t.emailDomains.includes(domain)) ?? (tenants.length === 1 ? tenants[0] : undefined);
+  if (!match) throw new HttpError(403, "Your email domain isn't set up for any organization here. Ask your admin to add it.");
+  return match;
+}
+
 /** Signs in an existing user by verified email, or creates a requester on first sign-in. */
 async function userForClaims(db: Db, claims: z.infer<typeof idClaims>): Promise<User> {
   if (claims.email_verified === false) throw new HttpError(403, "Your identity provider hasn't verified this email");
   const email = claims.email.toLowerCase();
   const existing = await db.user.findUnique({ where: { email } });
   if (existing) return existing;
-  return db.user.create({ data: { email, name: claims.name?.trim() || email.split("@")[0]!, role: "REQUESTER" } });
+  const tenant = await tenantForEmail(db, email);
+  return db.user.create({ data: { email, name: claims.name?.trim() || email.split("@")[0]!, role: "REQUESTER", tenantId: tenant.id } });
 }
 
 export function registerAuth(app: FastifyInstance, db: Db, env: Env) {
@@ -119,6 +129,8 @@ export function registerAuth(app: FastifyInstance, db: Db, env: Env) {
   // 200 with null when signed out, so the web app can check the session without an error
   app.get("/api/auth/me", async (req) => {
     const u = req.user;
-    return u ? { id: u.id, name: u.name, email: u.email, role: u.role } : null;
+    if (!u) return null;
+    const tenant = await db.tenant.findUniqueOrThrow({ where: { id: u.tenantId }, select: { name: true } });
+    return { id: u.id, name: u.name, email: u.email, role: u.role, organization: tenant.name };
   });
 }

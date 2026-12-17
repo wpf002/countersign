@@ -107,7 +107,9 @@ function Sidebar({ me, items, path, openPalette }: { me: Me | null | undefined; 
           <Avatar name={me.name} />
           <div className="who">
             <div className="strong">{me.name}</div>
-            <div className="muted small">{humanize(me.role)}</div>
+            <div className="muted small">
+              {humanize(me.role)} · {me.organization}
+            </div>
           </div>
           <NotificationBell path={path} />
           <button

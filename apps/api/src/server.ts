@@ -8,6 +8,7 @@ import { ocrStatus } from "./lib/ocr.js";
 import { renewalSweep } from "./renewals.js";
 import { slaSweep } from "./service.js";
 import { signalSweep } from "./signals.js";
+import { asSystem, asTenant } from "./tenancy.js";
 
 const DELIVERY_INTERVAL_MS = 15_000;
 const SWEEP_INTERVAL_MS = 10 * 60_000;
@@ -18,10 +19,20 @@ const complete = env.ANTHROPIC_API_KEY ? anthropicComplete(env.ANTHROPIC_API_KEY
 const { app, ctx } = await buildApp({ db, env, complete, logger: true });
 
 const serviceNow = serviceNowFromEnv(env);
+/** Reminders, renewals and scans run once per tenant so every row they write carries that tenant. */
+async function sweepTenants() {
+  const tenantIds = await asSystem(() => db.tenant.findMany({ select: { id: true } }));
+  for (const { id } of tenantIds) {
+    await asTenant(id, async () => {
+      await slaSweep(ctx);
+      await renewalSweep(ctx);
+      await signalSweep(ctx);
+    });
+  }
+}
+
 const sweep = setInterval(() => {
-  slaSweep(ctx).catch((e) => app.log.error(e, "SLA sweep failed"));
-  renewalSweep(ctx).catch((e) => app.log.error(e, "Renewal sweep failed"));
-  signalSweep(ctx).catch((e) => app.log.error(e, "Signal sweep failed"));
+  sweepTenants().catch((e) => app.log.error(e, "Sweep failed"));
   if (serviceNow)
     syncTicketStates(db, serviceNow)
       .then(({ failed }) => failed.length && app.log.warn({ failed }, "ServiceNow records could not be read"))

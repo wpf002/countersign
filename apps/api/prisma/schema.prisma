@@ -104,6 +104,8 @@ enum Answer {
 
 model User {
   id                  String    @id @default(cuid())
+  tenantId            String    @default("default")
+  tenant              Tenant    @relation(fields: [tenantId], references: [id])
   email               String    @unique
   name                String
   role                Role
@@ -113,17 +115,21 @@ model User {
   requests   VendorRequest[] @relation("requester")
   tasks      ReviewTask[]
   savedViews SavedView[]
+
+  @@index([tenantId])
 }
 
 model Vendor {
   id        String          @id @default(cuid())
+  tenantId  String          @default("default")
+  tenant    Tenant          @relation(fields: [tenantId], references: [id])
   name      String
   domain    String?
   createdAt DateTime        @default(now())
   requests  VendorRequest[]
   scans     VendorScan[]
 
-  @@unique([name])
+  @@unique([tenantId, name])
 }
 
 /// Outside-in check of the vendor's public domain (TLS, HSTS, SPF, DMARC)
@@ -149,6 +155,8 @@ enum SignalStatus {
 
 model VendorRequest {
   id               String         @id @default(cuid())
+  tenantId         String         @default("default")
+  tenant           Tenant         @relation(fields: [tenantId], references: [id])
   number           Int            @unique @default(autoincrement())
   vendorId         String
   vendor           Vendor         @relation(fields: [vendorId], references: [id])
@@ -185,6 +193,7 @@ model VendorRequest {
 
   @@index([status])
   @@index([requesterId])
+  @@index([tenantId])
 }
 
 model ReviewTask {
@@ -355,6 +364,8 @@ model RiskException {
 
 model AuditLog {
   id        String         @id @default(cuid())
+  tenantId  String         @default("default")
+  tenant    Tenant         @relation(fields: [tenantId], references: [id])
   requestId String?
   request   VendorRequest? @relation(fields: [requestId], references: [id], onDelete: Cascade)
   actor     String
@@ -363,10 +374,13 @@ model AuditLog {
   at        DateTime       @default(now())
 
   @@index([requestId, at])
+  @@index([tenantId])
 }
 
 model Outbox {
   id            String    @id @default(cuid())
+  tenantId      String    @default("default")
+  tenant        Tenant    @relation(fields: [tenantId], references: [id])
   channel       String
   to            String
   subject       String
@@ -379,11 +393,14 @@ model Outbox {
   nextAttemptAt DateTime  @default(now())
 
   @@index([sentAt, nextAttemptAt])
+  @@index([tenantId])
 }
 
 model BaselineCase {
   id                  String   @id @default(cuid())
-  reference           String   @unique
+  tenantId            String   @default("default")
+  tenant              Tenant   @relation(fields: [tenantId], references: [id])
+  reference           String
   vendorName          String
   tier                Tier
   submittedAt         DateTime
@@ -392,12 +409,16 @@ model BaselineCase {
   reviewerMinutes     Int?
   clarificationRounds Int?
   source              String
+
+  @@unique([tenantId, reference])
 }
 
 /// Published playbooks. The highest number is the one in force.
 model PlaybookVersion {
   id          String   @id @default(cuid())
-  number      Int      @unique
+  tenantId    String   @default("default")
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  number      Int
   clauses     Json
   limits      Json
   note        String
@@ -405,6 +426,8 @@ model PlaybookVersion {
   evaluation  Json?
   publishedBy String
   createdAt   DateTime @default(now())
+
+  @@unique([tenantId, number])
 }
 
 /// A named filter, sort and column set a user saved on a list page.
@@ -419,4 +442,23 @@ model SavedView {
   updatedAt DateTime @updatedAt
 
   @@unique([userId, page, name])
+}
+
+/// An organization using Countersign. Every user, vendor and request belongs to exactly one.
+model Tenant {
+  id                 String            @id @default(cuid())
+  slug               String            @unique
+  name               String
+  /// verified sign-in emails on these domains join this tenant as requesters
+  emailDomains       String[]
+  /// share of Fast Lane approvals sampled for a second review; null uses the deployment default
+  fastLaneSampleRate Float?
+  createdAt          DateTime          @default(now())
+  users              User[]
+  vendors            Vendor[]
+  requests           VendorRequest[]
+  auditLogs          AuditLog[]
+  outbox             Outbox[]
+  baselineCases      BaselineCase[]
+  playbookVersions   PlaybookVersion[]
 }

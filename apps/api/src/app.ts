@@ -17,6 +17,8 @@ import { importCaiq } from "./caiq.js";
 import * as playbook from "./playbook.js";
 import { renewalSweep } from "./renewals.js";
 import * as svc from "./service.js";
+import * as tenants from "./tenants.js";
+import { asSystem, runAs, type Scope } from "./tenancy.js";
 import * as signals from "./signals.js";
 import * as views from "./views.js";
 
@@ -73,8 +75,18 @@ export async function buildApp(opts: AppOptions) {
     if (origin && origin !== opts.env.WEB_ORIGIN) return reply.code(403).send({ error: "Bad origin" });
   });
 
-  app.addHook("onRequest", async (req) => {
-    req.user = await sessionUser(opts.db, req);
+  // Each request runs as one tenant: the signed-in user's, or the one a portal link belongs to.
+  const scopeFor = (req: FastifyRequest): Promise<Scope> =>
+    asSystem(async (): Promise<Scope> => {
+      req.user = await sessionUser(opts.db, req);
+      if (req.user) return { kind: "tenant", tenantId: req.user.tenantId };
+      const portal = /^\/api\/portal\/([^/?]+)/.exec(req.url);
+      const tenantId = portal ? await svc.tenantForToken(ctx, decodeURIComponent(portal[1]!)) : null;
+      if (tenantId) return { kind: "tenant", tenantId };
+      return req.url.startsWith("/api/auth/") ? { kind: "system" } : { kind: "anonymous" };
+    });
+  app.addHook("onRequest", (req, _reply, done) => {
+    scopeFor(req).then((scope) => runAs(scope, () => done()), done);
   });
 
   app.setErrorHandler((err: Error & { statusCode?: number; validation?: unknown }, req, reply) => {
@@ -243,6 +255,9 @@ export async function buildApp(opts: AppOptions) {
     if (!svc.isReviewer(u)) throw new svc.HttpError(403, "Reviewers only");
     return svc.ticketPayload(ctx, u, idParam(req));
   });
+
+  app.get("/api/tenant", async (req) => tenants.tenantFor(ctx, auth(req)));
+  app.put("/api/tenant", async (req) => tenants.updateTenant(ctx, auth(req), tenants.tenantSettingsSchema.parse(req.body)));
 
   const scanLimit = { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } };
   app.get("/api/vendors/:id/signals", async (req) => signals.latestScan(ctx, auth(req), idParam(req)));

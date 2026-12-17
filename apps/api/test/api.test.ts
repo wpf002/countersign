@@ -513,3 +513,41 @@ describe("evidence reuse", () => {
     expect(download.rawPayload.equals(readFileSync(join(FIX, "soc2-northwind.pdf")))).toBe(true);
   });
 });
+
+describe("tenant isolation", () => {
+  it("keeps each tenant's requests, vendors, documents and settings to itself", async () => {
+    const stamp = Date.now();
+    const other = await db.tenant.create({ data: { slug: `globex-${stamp}`, name: "Globex", emailDomains: [`globex-${stamp}.example`] } });
+    const outsiderEmail = `admin@globex-${stamp}.example`;
+    await db.user.create({ data: { email: outsiderEmail, name: "Gia Globex", role: "ADMIN", tenantId: other.id } });
+    const outsider = await login(outsiderEmail);
+
+    const dana = await login("dana@example.com");
+    const sam = await login("sam@example.com");
+    const name = `Home Vendor ${stamp}`;
+    const { id } = (await app.inject({ method: "POST", url: "/api/requests", payload: { ...intake, vendorName: name }, headers: dana })).json();
+    const mp = multipart({ type: "SOC2" }, { name: "soc2.pdf", content: readFileSync(join(FIX, "soc2-northwind.pdf")), type: "application/pdf" });
+    await app.inject({ method: "POST", url: `/api/requests/${id}/documents`, payload: mp.payload, headers: { ...sam, ...mp.headers } });
+    const docId = (await db.document.findFirstOrThrow({ where: { requestId: id } })).id;
+
+    expect((await app.inject({ method: "GET", url: `/api/requests/${id}`, headers: outsider })).statusCode).toBe(404);
+    expect((await app.inject({ method: "GET", url: `/api/documents/${docId}/download`, headers: outsider })).statusCode).toBe(404);
+    expect((await app.inject({ method: "GET", url: "/api/requests", headers: outsider })).json()).toEqual([]);
+    expect((await app.inject({ method: "GET", url: "/api/vendors", headers: outsider })).json()).toEqual([]);
+    expect((await app.inject({ method: "GET", url: "/api/metrics", headers: outsider })).statusCode).toBe(200);
+
+    const theirs = (await app.inject({ method: "POST", url: "/api/requests", payload: { ...intake, vendorName: name }, headers: outsider })).json();
+    expect(theirs.id).not.toBe(id);
+    const homeVendor = await db.vendorRequest.findUniqueOrThrow({ where: { id }, select: { vendorId: true } });
+    const otherVendor = await db.vendorRequest.findUniqueOrThrow({ where: { id: theirs.id }, select: { vendorId: true, tenantId: true } });
+    expect(otherVendor.tenantId).toBe(other.id);
+    expect(otherVendor.vendorId).not.toBe(homeVendor.vendorId);
+    expect((await app.inject({ method: "GET", url: `/api/requests/${theirs.id}`, headers: sam })).statusCode).toBe(404);
+
+    const updated = await app.inject({ method: "PUT", url: "/api/tenant", payload: { fastLaneSampleRate: 1 }, headers: outsider });
+    expect(updated.json()).toMatchObject({ name: "Globex", fastLaneSampleRate: 1 });
+    expect((await app.inject({ method: "GET", url: "/api/tenant", headers: sam })).json()).toMatchObject({ slug: "default", fastLaneSampleRate: null });
+    expect((await app.inject({ method: "PUT", url: "/api/tenant", payload: { fastLaneSampleRate: 0 }, headers: sam })).statusCode).toBe(403);
+    expect((await app.inject({ method: "PUT", url: "/api/tenant", payload: { plan: "free" }, headers: outsider })).statusCode).toBe(400);
+  });
+});

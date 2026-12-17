@@ -14,6 +14,7 @@ import { sha256 } from "../src/lib/extract.js";
 import { documentStoreFromEnv } from "../src/lib/storage.js";
 import { renewalSweep } from "../src/renewals.js";
 import * as svc from "../src/service.js";
+import { asSystem, asTenant } from "../src/tenancy.js";
 
 const env = loadEnv();
 const db = createDb(env.DATABASE_URL);
@@ -29,10 +30,14 @@ const advance = (hours: number) => {
   clock = new Date(clock.getTime() + hours * 3_600_000);
 };
 
+/** Created by the tenants migration; the demo organization lives here. */
+const DEFAULT_TENANT = "default";
+
 async function wipe() {
   await db.$executeRawUnsafe(
     `TRUNCATE "AuditLog","Outbox","RiskException","InfoRequest","VendorInvite","QuestionnaireAnswer","Finding","Document","TaskEvent","ReviewTask","VendorRequest","Vendor","BaselineCase","User" RESTART IDENTITY CASCADE`,
   );
+  await asSystem(() => db.tenant.deleteMany({ where: { id: { not: DEFAULT_TENANT } } }));
 }
 
 const PEOPLE = [
@@ -176,7 +181,7 @@ async function main() {
   console.log(`Seeded ${PEOPLE.length} users, ${baselineCount} baseline cases, 6 requests. Renewals sent: ${renewals}. Clock ended at ${clock.toISOString()}.`);
 }
 
-main()
+asTenant(DEFAULT_TENANT, main)
   .catch((e) => {
     console.error(e);
     process.exitCode = 1;
