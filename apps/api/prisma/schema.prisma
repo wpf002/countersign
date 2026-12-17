@@ -154,6 +154,7 @@ model VendorRequest {
   infoRequests InfoRequest[]
   exceptions   RiskException[]
   audit        AuditLog[]
+  renewals     EvidenceRenewal[]
 
   @@index([status])
   @@index([requesterId])
@@ -196,9 +197,9 @@ model TaskEvent {
 }
 
 model Document {
-  id              String        @id @default(cuid())
+  id              String           @id @default(cuid())
   requestId       String
-  request         VendorRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  request         VendorRequest    @relation(fields: [requestId], references: [id], onDelete: Cascade)
   type            EvidenceType
   name            String
   mimeType        String
@@ -210,19 +211,41 @@ model Document {
   storageKey      String?
   text            String
   /// text was read by OCR from page images, so quotes may carry recognition errors
-  ocr             Boolean       @default(false)
+  ocr             Boolean          @default(false)
   /// playbook version the contract findings were produced with
   playbookVersion String?
   expiresAt       DateTime?
   uploadedBy      String
-  fromVendor      Boolean       @default(false)
-  current         Boolean       @default(true)
+  fromVendor      Boolean          @default(false)
+  current         Boolean          @default(true)
   /// bytes (when held in Postgres) and text hold iv + auth tag + AES-256-GCM ciphertext
-  encrypted       Boolean       @default(false)
-  createdAt       DateTime      @default(now())
+  encrypted       Boolean          @default(false)
+  createdAt       DateTime         @default(now())
   findings        Finding[]
+  renewal         EvidenceRenewal? @relation("renewalSource")
 
   @@index([requestId, type])
+}
+
+/// A request to the vendor for the replacement of an expiring document
+model EvidenceRenewal {
+  id                String        @id @default(cuid())
+  requestId         String
+  request           VendorRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  sourceDocumentId  String        @unique
+  sourceDocument    Document      @relation("renewalSource", fields: [sourceDocumentId], references: [id], onDelete: Cascade)
+  type              EvidenceType
+  expiresAt         DateTime
+  /// vendor contact the request went to; null when the request had no invite to take an address from
+  email             String?
+  /// highest reminder stage sent: 1 at 60 days, 2 at 30, 3 at 7
+  stage             Int
+  requestedAt       DateTime
+  lastSentAt        DateTime
+  fulfilledAt       DateTime?
+  renewedDocumentId String?
+
+  @@index([requestId, fulfilledAt])
 }
 
 model Finding {

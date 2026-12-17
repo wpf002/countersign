@@ -108,5 +108,6 @@ export interface VendorRow {
   reassessBy: string | null;
   daysUntilReassess: number | null;
   nextEvidenceExpiry: string | null;
+  renewal: { type: string; requestedAt: string } | null;
   residualRisk: ResidualRisk;
 }

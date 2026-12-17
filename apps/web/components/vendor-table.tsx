@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { date, humanize } from "@/lib/api";
+import { date, evidence, humanize } from "@/lib/api";
 import type { ResidualRisk, VendorRow, VendorStanding } from "@/lib/types";
 import { Chip, Modal, TierMark } from "./primitives";
 import { RiskLabel } from "./request/rail";
@@ -48,12 +48,22 @@ function ReassessCell({ vendor: v }: { vendor: VendorRow }) {
   );
 }
 
+function EvidenceCell({ vendor: v }: { vendor: VendorRow }) {
+  if (!v.nextEvidenceExpiry) return dash;
+  return (
+    <>
+      <div>{date(v.nextEvidenceExpiry)}</div>
+      {v.renewal && <div className="muted small">{evidence(v.renewal.type)} Requested</div>}
+    </>
+  );
+}
+
 export const COLUMNS: Column[] = [
   { key: "tier", label: "Tier", numeric: false, byDefault: true, sortValue: (v) => TIER_RANK[v.latest.tier], render: (v) => <TierMark tier={v.latest.tier} /> },
   { key: "standing", label: "Standing", numeric: false, byDefault: true, sortValue: (v) => STANDING_RANK[v.standing], render: (v) => <span className={`badge ${STANDING[v.standing][0]}`}>{STANDING[v.standing][1]}</span> },
   { key: "risk", label: "Risk", numeric: false, byDefault: true, sortValue: (v) => RISK_RANK[v.residualRisk], render: (v) => <RiskLabel risk={v.residualRisk} /> },
   { key: "reassessBy", label: "Reassess By", numeric: true, byDefault: true, sortValue: (v) => time(v.reassessBy), render: (v) => <ReassessCell vendor={v} /> },
-  { key: "evidenceExpiry", label: "Next Evidence Expiry", numeric: true, byDefault: true, sortValue: (v) => time(v.nextEvidenceExpiry), render: (v) => (v.nextEvidenceExpiry ? date(v.nextEvidenceExpiry) : dash) },
+  { key: "evidenceExpiry", label: "Next Evidence Expiry", numeric: true, byDefault: true, sortValue: (v) => time(v.nextEvidenceExpiry), render: (v) => <EvidenceCell vendor={v} /> },
   { key: "requests", label: "Requests", numeric: true, byDefault: true, sortValue: (v) => v.requestCount, render: (v) => v.requestCount },
   { key: "status", label: "Latest Status", numeric: false, byDefault: false, sortValue: (v) => v.latest.status, render: (v) => humanize(v.latest.status) },
   { key: "closed", label: "Closed", numeric: true, byDefault: false, sortValue: (v) => time(v.latest.closedAt), render: (v) => (v.latest.closedAt ? date(v.latest.closedAt) : dash) },

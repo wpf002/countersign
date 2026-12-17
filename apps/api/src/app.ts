@@ -14,6 +14,7 @@ import { registerAuth, sessionUser } from "./auth.js";
 import * as lifecycle from "./lifecycle.js";
 import { markNotificationsSeen, notificationsFor, redactPortalLinks } from "./notifications.js";
 import * as playbook from "./playbook.js";
+import { renewalSweep } from "./renewals.js";
 import * as svc from "./service.js";
 import * as views from "./views.js";
 
@@ -316,7 +317,7 @@ export async function buildApp(opts: AppOptions) {
   app.post("/api/admin/sla-sweep", async (req) => {
     const u = auth(req);
     if (u.role !== "ADMIN") throw new svc.HttpError(403, "Admins only");
-    return { reminded: await svc.slaSweep(ctx) };
+    return { reminded: await svc.slaSweep(ctx), renewals: await renewalSweep(ctx) };
   });
   app.get("/api/health", async () => ({ ok: true, ai: !!opts.complete }));
 

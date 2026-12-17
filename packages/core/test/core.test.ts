@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  renewalAction,
+  renewalStage,
   approvalGate,
   buildPackage,
   canComplete,
@@ -484,5 +486,28 @@ describe("csv", () => {
   it("quotes separators and neutralizes formula cells", () => {
     const out = toCsv(["Name", "Note"], [["Acme, Inc.", 'Said "hi"'], ["=HYPERLINK(1)", null], [-3, "@sum"]]);
     expect(out).toBe('Name,Note\r\n"Acme, Inc.","Said ""hi"""\r\n\'=HYPERLINK(1),\r\n-3,\'@sum\r\n');
+  });
+});
+
+describe("evidence renewals", () => {
+  const now = new Date("2027-01-01T00:00:00Z");
+  const inDays = (d: number) => new Date(now.getTime() + d * 86_400_000);
+
+  it("stages by days left: 0 beyond 60, then 1, 2 and 3 at 60, 30 and 7 days", () => {
+    expect(renewalStage(inDays(90), now)).toBe(0);
+    expect(renewalStage(inDays(60), now)).toBe(1);
+    expect(renewalStage(inDays(30), now)).toBe(2);
+    expect(renewalStage(inDays(7), now)).toBe(3);
+    expect(renewalStage(inDays(-5), now)).toBe(3);
+  });
+
+  it("requests once, reminds when a later stage is reached, and stays quiet in between", () => {
+    expect(renewalAction(inDays(90), now, 0)).toBeNull();
+    expect(renewalAction(inDays(45), now, 0)).toBe("REQUEST");
+    expect(renewalAction(inDays(45), now, 1)).toBeNull();
+    expect(renewalAction(inDays(20), now, 1)).toBe("REMIND");
+    expect(renewalAction(inDays(3), now, 2)).toBe("REMIND");
+    expect(renewalAction(inDays(3), now, 3)).toBeNull();
+    expect(renewalAction(inDays(5), now, 0)).toBe("REQUEST");
   });
 });

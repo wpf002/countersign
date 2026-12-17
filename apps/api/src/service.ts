@@ -54,7 +54,7 @@ export interface Ctx {
 const DAY = 86_400_000;
 const REVIEWER_ROLES: Role[] = ["PROCUREMENT", "LEGAL", "SECURITY", "PRIVACY", "FINANCE", "EXECUTIVE", "ADMIN"];
 export const isReviewer = (u: User) => REVIEWER_ROLES.includes(u.role);
-const now = (ctx: Ctx) => (ctx.now ? ctx.now() : new Date());
+export const now = (ctx: Ctx) => (ctx.now ? ctx.now() : new Date());
 export const actorLabel = (u: User | null, fallback = "system") => (u ? `${u.name} (${u.role.toLowerCase()})` : fallback);
 const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
 
@@ -212,6 +212,7 @@ export async function listVendors(ctx: Ctx, user: User) {
           reassessMonths: true,
           exceptions: { select: { expiresAt: true } },
           documents: { where: { current: true, expiresAt: { not: null } }, select: { expiresAt: true } },
+          renewals: { where: { fulfilledAt: null }, select: { type: true, requestedAt: true }, orderBy: { expiresAt: "asc" }, take: 1 },
           findings: { where: { supersededAt: null }, select: { key: true, title: true, outcome: true, reviewerOutcome: true, severity: true, status: true } },
         },
       },
@@ -243,6 +244,7 @@ export async function listVendors(ctx: Ctx, user: User) {
         reassessBy: posture.reassessBy,
         daysUntilReassess: posture.daysUntilReassess,
         nextEvidenceExpiry: posture.nextEvidenceExpiry,
+        renewal: latest.renewals[0] ?? null,
         residualRisk: residualRisk(latest.tier as CoreTier, gateFindings(latest.findings), latest.exceptions.length),
       },
     ];
@@ -334,12 +336,19 @@ export async function createInvite(ctx: Ctx, user: User, requestId: string, emai
   if (!isReviewer(user)) throw new HttpError(403, "Reviewers only");
   const r = await ctx.db.vendorRequest.findUnique({ where: { id: requestId }, include: { vendor: true } });
   if (!r) throw new HttpError(404, "Request not found");
-  const token = randomBytes(32).toString("base64url");
-  await ctx.db.vendorInvite.create({ data: { requestId, email, tokenHash: hashToken(token), expiresAt: new Date(now(ctx).getTime() + 30 * DAY) } });
-  const url = `${ctx.env.WEB_ORIGIN}/portal/${token}`;
+  const url = await issueInvite(ctx, requestId, email);
   await notify(ctx.db, { channel: "EMAIL", to: email, subject: `${r.vendor.name}: documents needed for vendor review`, body: `Upload your security documents and answer a short questionnaire here: ${url}\nThis link expires in 30 days.` });
   await audit(ctx, requestId, actorLabel(user), "invite.created", { email });
-  return { url, expiresInDays: 30 };
+  return { url, expiresInDays: INVITE_DAYS };
+}
+
+const INVITE_DAYS = 30;
+
+/** Creates a portal link for the vendor contact; only the hash of the token is stored. */
+export async function issueInvite(ctx: Ctx, requestId: string, email: string): Promise<string> {
+  const token = randomBytes(32).toString("base64url");
+  await ctx.db.vendorInvite.create({ data: { requestId, email, tokenHash: hashToken(token), expiresAt: new Date(now(ctx).getTime() + INVITE_DAYS * DAY) } });
+  return `${ctx.env.WEB_ORIGIN}/portal/${token}`;
 }
 
 export async function resolveInvite(ctx: Ctx, token: string) {
@@ -357,6 +366,7 @@ export async function portalView(ctx: Ctx, token: string) {
     include: { vendor: true, documents: { where: { fromVendor: true }, select: { id: true, type: true, name: true, version: true, createdAt: true, current: true }, orderBy: { createdAt: "desc" } }, answers: true, infoRequests: { orderBy: { createdAt: "desc" } } },
   });
   const allDocs = await ctx.db.document.findMany({ where: { requestId: r.id, current: true }, select: { type: true, expiresAt: true } });
+  const renewals = await ctx.db.evidenceRenewal.findMany({ where: { requestId: r.id, fulfilledAt: null }, select: { type: true, expiresAt: true }, orderBy: { expiresAt: "asc" } });
   const missing = missingEvidenceFor(r.requiredEvidence as CoreEvidence[], allDocs, r.answers.length);
   return {
     vendor: r.vendor.name,
@@ -367,6 +377,7 @@ export async function portalView(ctx: Ctx, token: string) {
     controls: requiredControls(r.tier as CoreTier).map((c) => ({ id: c.id, question: c.question })),
     answers: r.answers.map((a) => ({ controlId: a.controlId, answer: a.answer, comment: a.comment })),
     documents: r.documents,
+    renewals,
     questions: r.infoRequests.map((q) => ({ id: q.id, topic: q.taskType, message: q.message, response: q.response, createdAt: q.createdAt, respondedAt: q.respondedAt })),
   };
 }
@@ -390,7 +401,8 @@ export async function addDocument(
 ) {
   const r = await ctx.db.vendorRequest.findUnique({ where: { id: opts.requestId } });
   if (!r) throw new HttpError(404, "Request not found");
-  if (r.status !== "IN_REVIEW") throw new HttpError(409, "Request is closed");
+  const renewal = r.status === "IN_REVIEW" ? null : await ctx.db.evidenceRenewal.findFirst({ where: { requestId: opts.requestId, type: opts.type, fulfilledAt: null } });
+  if (r.status !== "IN_REVIEW" && !renewal) throw new HttpError(409, "Request is closed");
   if (!opts.text.trim()) throw new HttpError(422, "No text could be read from that file. Upload a text-based PDF or DOCX.");
   const prev = await ctx.db.document.aggregate({ where: { requestId: opts.requestId, type: opts.type }, _max: { version: true } });
   const storageKey = ctx.store ? `documents/${opts.requestId}/${randomUUID()}` : null;
@@ -427,6 +439,11 @@ export async function addDocument(
     });
   await audit(ctx, opts.requestId, opts.uploadedBy, "document.uploaded", { type: opts.type, name: doc.name, version: doc.version, sha256: doc.sha256, ocr: doc.ocr });
 
+  if (renewal) {
+    await ctx.db.evidenceRenewal.update({ where: { id: renewal.id }, data: { fulfilledAt: now(ctx), renewedDocumentId: doc.id } });
+    await notify(ctx.db, { channel: "SLACK", to: "#vendor-security", subject: `Renewed ${opts.type} received`, body: `${reference(r.number)}: ${doc.name} replaces the expiring document. Security findings were re-run.` });
+    await audit(ctx, opts.requestId, opts.uploadedBy, "renewal.fulfilled", { type: opts.type, documentId: doc.id });
+  }
   if (opts.type === "MSA") await analyzeContract(ctx, doc.id);
   if (SECURITY_TYPES.includes(opts.type)) await analyzeSecurity(ctx, opts.requestId);
   if (opts.fromVendor) {

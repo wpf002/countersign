@@ -12,6 +12,7 @@ import { createDb, type User } from "../src/db.js";
 import { loadEnv } from "../src/env.js";
 import { sha256 } from "../src/lib/extract.js";
 import { documentStoreFromEnv } from "../src/lib/storage.js";
+import { renewalSweep } from "../src/renewals.js";
 import * as svc from "../src/service.js";
 
 const env = loadEnv();
@@ -22,6 +23,8 @@ const fx = (f: string) => readFileSync(join(FIX, f), "utf8");
 // the scripted cases below span ~343 simulated hours; start early enough to end just before now
 let clock = new Date(Date.now() - 346 * 3_600_000);
 const ctx: svc.Ctx = { db, env: { ...env, SLACK_WEBHOOK_URL: undefined, FAST_LANE_SAMPLE_RATE: 0 }, now: () => clock, store: documentStoreFromEnv(env) };
+/** Pinecrest's insurance lapses inside the renewal window, so the demo shows a renewal request. */
+const INSURANCE_DAYS_LEFT = 40;
 const advance = (hours: number) => {
   clock = new Date(clock.getTime() + hours * 3_600_000);
 };
@@ -92,6 +95,7 @@ async function main() {
     { controlId: "ENCRYPTION_TRANSIT", answer: "YES" },
   ], "vendor <security@pinecrest.example>");
   void pineInv;
+  await upload(pine.id, "INSURANCE", "insurance-pinecrest.txt", "vendor <security@pinecrest.example>", true, new Date(Date.now() + INSURANCE_DAYS_LEFT * 86_400_000));
   advance(2);
   await svc.transitionTask(ctx, u.PROCUREMENT!, await taskId(pine.id, "PROCUREMENT"), { kind: "start" });
   await svc.transitionTask(ctx, u.SECURITY!, await taskId(pine.id, "SECURITY"), { kind: "start" });
@@ -168,7 +172,8 @@ async function main() {
   // ---------- 6. Marigold Surveys: Fast Lane just submitted (open)
   await svc.createRequest(ctx, u.REQUESTER!, intake({ vendorName: "Marigold Surveys", serviceDescription: "Internal pulse surveys", annualSpendUsd: 6_000 }));
 
-  console.log(`Seeded ${PEOPLE.length} users, ${baselineCount} baseline cases, 6 requests. Clock ended at ${clock.toISOString()}.`);
+  const renewals = await renewalSweep(ctx);
+  console.log(`Seeded ${PEOPLE.length} users, ${baselineCount} baseline cases, 6 requests. Renewals sent: ${renewals}. Clock ended at ${clock.toISOString()}.`);
 }
 
 main()

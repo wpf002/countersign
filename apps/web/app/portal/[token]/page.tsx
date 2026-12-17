@@ -1,7 +1,7 @@
 "use client";
 
 import { use, useCallback, useEffect, useState } from "react";
-import { api, evidence, humanize, when } from "@/lib/api";
+import { api, date, evidence, humanize, when } from "@/lib/api";
 import { Icon, SealMark } from "@/components/icons";
 import { Banner, Dropzone, Empty, FileRow, Progress, Skeleton, useToast } from "@/components/primitives";
 
@@ -14,6 +14,7 @@ interface Portal {
   controls: { id: string; question: string }[];
   answers: { controlId: string; answer: string; comment: string | null }[];
   documents: { id: string; type: string; name: string; version: number; createdAt: string }[];
+  renewals: { type: string; expiresAt: string }[];
   questions: { id: string; topic: string; message: string; response: string | null; createdAt: string }[];
 }
 
@@ -105,9 +106,16 @@ export default function VendorPortal({ params }: { params: Promise<{ token: stri
         </div>
       </header>
       <main className="page narrow">
-        {closed && (
+        {closed && p.renewals.length === 0 && (
           <div style={{ marginBottom: 20 }}>
             <Banner tone="ok">This review is {humanize(p.status).toLowerCase()}. Thank you.</Banner>
+          </div>
+        )}
+        {p.renewals.length > 0 && (
+          <div style={{ marginBottom: 20 }}>
+            <Banner tone="warn">
+              Upload a current {p.renewals.map((r) => `${evidence(r.type)} (expires ${date(r.expiresAt)})`).join(", ")}.
+            </Banner>
           </div>
         )}
         <div className="stack" style={{ gap: 20 }}>
@@ -183,7 +191,8 @@ function Questions({ qs, token, run }: { qs: Portal["questions"]; token: string;
 }
 
 function Documents({ p, closed, token, run, busy }: { p: Portal; closed: boolean; token: string; run: Run; busy: boolean }) {
-  const [type, setType] = useState(p.requiredEvidence.find((e) => !e.received && e.type !== "QUESTIONNAIRE")?.type ?? "SOC2");
+  const types = closed ? p.renewals.map((r) => r.type) : DOC_TYPES;
+  const [type, setType] = useState(p.renewals[0]?.type ?? p.requiredEvidence.find((e) => !e.received && e.type !== "QUESTIONNAIRE")?.type ?? "SOC2");
   const [expires, setExpires] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const upload = () => {
@@ -220,14 +229,14 @@ function Documents({ p, closed, token, run, busy }: { p: Portal; closed: boolean
             ))}
           </div>
         )}
-        {!closed && (
+        {types.length > 0 && (
           <>
             <div className="divider" />
             <div className="form-grid">
               <div className="field">
                 <label htmlFor="doc-type">Document Type</label>
                 <select id="doc-type" value={type} onChange={(e) => setType(e.target.value)}>
-                  {DOC_TYPES.map((t) => (
+                  {types.map((t) => (
                     <option key={t} value={t}>
                       {evidence(t)}
                     </option>

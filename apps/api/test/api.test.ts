@@ -8,11 +8,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { createDb } from "../src/db.js";
 import { loadEnv } from "../src/env.js";
+import { renewalSweep } from "../src/renewals.js";
 import { FIX, intake, multipart, sessionCache } from "./helpers.js";
 
 const env = loadEnv({ NODE_ENV: "test" });
 const db = createDb(env.DATABASE_URL);
 let app: Awaited<ReturnType<typeof buildApp>>["app"];
+let ctx: Awaited<ReturnType<typeof buildApp>>["ctx"];
 const ORIGIN = env.WEB_ORIGIN;
 
 const fakeAi = async (_s: string, user: string) => {
@@ -29,7 +31,7 @@ const fakeAi = async (_s: string, user: string) => {
 };
 
 beforeAll(async () => {
-  ({ app } = await buildApp({ db, env, complete: fakeAi }));
+  ({ app, ctx } = await buildApp({ db, env, complete: fakeAi }));
 });
 afterAll(async () => {
   await app.close();
@@ -382,5 +384,50 @@ describe("saved views", () => {
     expect((await app.inject({ method: "GET", url: "/api/views?page=vendors", headers: leo })).json()).toContainEqual({ id, name, state: { ...state, dir: "desc" } });
     expect((await app.inject({ method: "DELETE", url: `/api/views/${id}`, headers: leo })).statusCode).toBe(200);
     expect((await app.inject({ method: "GET", url: "/api/views?page=vendors", headers: leo })).json()).not.toContainEqual(expect.objectContaining({ id }));
+  });
+});
+
+describe("evidence renewals", () => {
+  const DAY = 86_400_000;
+  it("asks the vendor before evidence lapses, reminds once per stage, and takes the new file on the closed request", async () => {
+    const dana = await login("dana@example.com");
+    const name = `Renewal Vendor ${Date.now()}`;
+    const { id } = (await app.inject({ method: "POST", url: "/api/requests", payload: { ...intake, vendorName: name }, headers: dana })).json();
+    const start = new Date();
+    await db.vendorRequest.update({ where: { id }, data: { status: "APPROVED", closedAt: start } });
+    await db.vendorInvite.create({ data: { requestId: id, email: "trust@renewal.example", tokenHash: `old-${id}`, expiresAt: new Date(start.getTime() + 30 * DAY) } });
+    const soc = await db.document.create({
+      data: { requestId: id, type: "SOC2", name: "soc2-2026.pdf", mimeType: "application/pdf", size: 1, sha256: "x", version: 1, text: "", uploadedBy: "seed", expiresAt: new Date(start.getTime() + 45 * DAY) },
+    });
+    const emails = () => db.outbox.findMany({ where: { to: "trust@renewal.example" }, orderBy: { createdAt: "asc" } });
+
+    await renewalSweep({ ...ctx, now: () => start });
+    await renewalSweep({ ...ctx, now: () => start });
+    let renewal = await db.evidenceRenewal.findUniqueOrThrow({ where: { sourceDocumentId: soc.id } });
+    expect(renewal).toMatchObject({ stage: 1, email: "trust@renewal.example", fulfilledAt: null });
+    expect((await emails()).map((m) => m.subject)).toEqual([`${name}: updated SOC 2 report needed by ${soc.expiresAt!.toISOString().slice(0, 10)}`]);
+
+    const later = new Date(start.getTime() + 40 * DAY);
+    await renewalSweep({ ...ctx, now: () => later });
+    renewal = await db.evidenceRenewal.findUniqueOrThrow({ where: { sourceDocumentId: soc.id } });
+    expect(renewal.stage).toBe(3);
+    const sent = await emails();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.subject).toContain("reminder");
+
+    const sam = await login("sam@example.com");
+    const vendors = (await app.inject({ method: "GET", url: "/api/vendors", headers: sam })).json() as { name: string; renewal: { type: string } | null }[];
+    expect(vendors.find((v) => v.name === name)?.renewal?.type).toBe("SOC2");
+
+    const token = /\/portal\/([\w-]+)/.exec(sent[1]!.body)![1]!;
+    const portal = (await app.inject({ method: "GET", url: `/api/portal/${token}` })).json();
+    expect(portal.renewals.map((r: { type: string }) => r.type)).toEqual(["SOC2"]);
+    const msa = multipart({ type: "MSA" }, { name: "msa.txt", content: Buffer.from("Master services agreement"), type: "text/plain" });
+    expect((await app.inject({ method: "POST", url: `/api/portal/${token}/documents`, payload: msa.payload, headers: msa.headers })).statusCode).toBe(409);
+    const pdf = multipart({ type: "SOC2", expiresAt: "2028-09-30" }, { name: "soc2-2027.pdf", content: readFileSync(join(FIX, "soc2-northwind.pdf")), type: "application/pdf" });
+    expect((await app.inject({ method: "POST", url: `/api/portal/${token}/documents`, payload: pdf.payload, headers: pdf.headers })).statusCode).toBe(201);
+    renewal = await db.evidenceRenewal.findUniqueOrThrow({ where: { sourceDocumentId: soc.id } });
+    expect(renewal.fulfilledAt).not.toBeNull();
+    expect((await app.inject({ method: "GET", url: `/api/portal/${token}` })).json().renewals).toEqual([]);
   });
 });
