@@ -37,7 +37,10 @@ async function wipe() {
   await db.$executeRawUnsafe(
     `TRUNCATE "AuditLog","Outbox","RiskException","InfoRequest","VendorInvite","QuestionnaireAnswer","Finding","Document","TaskEvent","ReviewTask","VendorRequest","Vendor","BaselineCase","User" RESTART IDENTITY CASCADE`,
   );
-  await asSystem(() => db.tenant.deleteMany({ where: { id: { not: DEFAULT_TENANT } } }));
+  await asSystem(async () => {
+    await db.playbookVersion.deleteMany({ where: { tenantId: { not: DEFAULT_TENANT } } });
+    await db.tenant.deleteMany({ where: { id: { not: DEFAULT_TENANT } } });
+  });
 }
 
 const PEOPLE = [

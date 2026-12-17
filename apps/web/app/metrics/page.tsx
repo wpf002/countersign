@@ -5,6 +5,7 @@ import { api, days, humanize, pct } from "@/lib/api";
 import { Empty, Skeleton } from "@/components/primitives";
 import { CycleBar } from "@/components/request/rail";
 import { useRequireLogin } from "@/components/session";
+import { PeerBenchmarks } from "../../components/peer-benchmarks";
 
 interface Side { n: number; medianDays: number | null; medianReviewerMinutes: number | null; vendorWaitShare: number | null }
 interface Row { tier: string; baseline: Side; live: Side; elapsedReduction: number | null; reviewerMinutesReduction: number | null; target: number; meetsTarget: boolean | null }
@@ -65,6 +66,7 @@ export default function MetricsPage() {
             </section>
             <Quality e={e} />
           </div>
+          <PeerBenchmarks />
         </div>
       )}
     </main>

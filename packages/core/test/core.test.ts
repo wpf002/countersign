@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  benchmarks,
   mapCaiq,
   parseCsv,
   readCaiq,
@@ -560,5 +561,27 @@ describe("CAIQ import", () => {
 
   it("returns nothing for a file without a Question ID header", () => {
     expect(readCaiq(parseCsv("name,value\nfoo,bar"))).toEqual([]);
+  });
+});
+
+describe("cross-tenant benchmarks", () => {
+  const caseFor = (tenantId: string, cycleDays: number) => ({ tenantId, tier: "STANDARD" as const, cycleDays });
+
+  it("compares own medians with pooled peers once enough tenants contribute", () => {
+    const cases = [caseFor("me", 10), caseFor("me", 20), caseFor("a", 4), caseFor("b", 6), caseFor("c", 8), caseFor("c", 30)];
+    const result = benchmarks("me", cases, []);
+    expect(result.cycleDaysByTier.STANDARD).toEqual({ yours: 15, peers: 7, peerTenants: 3 });
+    expect(result.cycleDaysByTier.FAST_LANE).toEqual({ yours: null, peers: null, peerTenants: 0 });
+  });
+
+  it("hides peer figures that fewer than three other tenants could be read from", () => {
+    const result = benchmarks("me", [caseFor("me", 10), caseFor("a", 4), caseFor("b", 6)], []);
+    expect(result.cycleDaysByTier.STANDARD).toEqual({ yours: 10, peers: null, peerTenants: 2 });
+  });
+
+  it("reports the share of flagged clauses signed as written, per clause", () => {
+    const clause = (tenantId: string, accepted: boolean) => ({ tenantId, key: "LIABILITY_CAP", title: "Liability cap", accepted });
+    const result = benchmarks("me", [], [clause("me", true), clause("me", false), clause("a", false), clause("b", false), clause("c", true), clause("c", false)]);
+    expect(result.clauseAcceptance).toEqual([{ key: "LIABILITY_CAP", title: "Liability cap", yours: 0.5, peers: 0.25, peerTenants: 3 }]);
   });
 });

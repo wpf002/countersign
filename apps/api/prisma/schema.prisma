@@ -453,6 +453,8 @@ model Tenant {
   emailDomains       String[]
   /// share of Fast Lane approvals sampled for a second review; null uses the deployment default
   fastLaneSampleRate Float?
+  /// pooled anonymously into peer benchmarks; a tenant that opts out sees no peer figures either
+  shareBenchmarks    Boolean           @default(true)
   createdAt          DateTime          @default(now())
   users              User[]
   vendors            Vendor[]

@@ -18,6 +18,7 @@ import * as playbook from "./playbook.js";
 import { renewalSweep } from "./renewals.js";
 import * as svc from "./service.js";
 import * as tenants from "./tenants.js";
+import { peerBenchmarks } from "./benchmarks.js";
 import { asSystem, runAs, type Scope } from "./tenancy.js";
 import * as signals from "./signals.js";
 import * as views from "./views.js";
@@ -303,6 +304,7 @@ export async function buildApp(opts: AppOptions) {
     reviewerOnly(req);
     return svc.metrics(ctx);
   });
+  app.get("/api/benchmarks", async (req) => peerBenchmarks(ctx, auth(req)));
   app.get("/api/eval", async (req) => {
     reviewerOnly(req);
     return svc.evalReport(ctx);

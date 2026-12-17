@@ -551,3 +551,34 @@ describe("tenant isolation", () => {
     expect((await app.inject({ method: "PUT", url: "/api/tenant", payload: { plan: "free" }, headers: outsider })).statusCode).toBe(400);
   });
 });
+
+describe("peer benchmarks", () => {
+  it("pools other tenants' closed cases only when three or more share, and never names them", async () => {
+    const stamp = Date.now();
+    const closedAt = new Date("2026-06-11T00:00:00Z");
+    const peers = [];
+    for (const [i, days] of [4, 6, 8].entries()) {
+      const tenant = await db.tenant.create({ data: { slug: `peer-${i}-${stamp}`, name: `Peer ${i}` } });
+      const vendor = await db.vendor.create({ data: { name: `Peer Vendor ${i}`, tenantId: tenant.id } });
+      const requester = await db.user.create({ data: { email: `peer-${i}-${stamp}@peer.example`, name: "Peer", role: "REQUESTER", tenantId: tenant.id } });
+      await db.vendorRequest.create({
+        data: { tenantId: tenant.id, vendorId: vendor.id, requesterId: requester.id, tier: "STANDARD", policyVersion: "test", reasons: [], reassessMonths: 24, status: "APPROVED", intake: {}, submittedAt: new Date(closedAt.getTime() - days * 86_400_000), closedAt },
+      });
+      peers.push(tenant.id);
+    }
+    const sam = await login("sam@example.com");
+    const withPeers = (await app.inject({ method: "GET", url: "/api/benchmarks", headers: sam })).json();
+    expect(withPeers.sharing).toBe(true);
+    expect(withPeers.cycleDaysByTier.STANDARD.peerTenants).toBeGreaterThanOrEqual(3);
+    expect(withPeers.cycleDaysByTier.STANDARD.peers).not.toBeNull();
+    expect(JSON.stringify(withPeers)).not.toContain("Peer 0");
+
+    await db.tenant.updateMany({ where: { id: { in: peers.slice(1) } }, data: { shareBenchmarks: false } });
+    const fewer = (await app.inject({ method: "GET", url: "/api/benchmarks", headers: sam })).json();
+    expect(fewer.cycleDaysByTier.STANDARD.peerTenants).toBe(withPeers.cycleDaysByTier.STANDARD.peerTenants - 2);
+    await db.tenant.updateMany({ where: { id: { in: peers } }, data: { shareBenchmarks: false } });
+
+    const dana = await login("dana@example.com");
+    expect((await app.inject({ method: "GET", url: "/api/benchmarks", headers: dana })).statusCode).toBe(403);
+  });
+});

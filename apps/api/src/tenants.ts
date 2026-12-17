@@ -7,10 +7,11 @@ export const tenantSettingsSchema = z
     name: z.string().trim().min(1).max(80).optional(),
     emailDomains: z.array(z.string().trim().toLowerCase().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/, "Use a bare domain like acme.com")).max(20).optional(),
     fastLaneSampleRate: z.number().min(0).max(1).nullable().optional(),
+    shareBenchmarks: z.boolean().optional(),
   })
   .strict();
 
-const view = (t: { slug: string; name: string; emailDomains: string[]; fastLaneSampleRate: number | null }) => ({ slug: t.slug, name: t.name, emailDomains: t.emailDomains, fastLaneSampleRate: t.fastLaneSampleRate });
+const view = (t: { slug: string; name: string; emailDomains: string[]; fastLaneSampleRate: number | null; shareBenchmarks: boolean }) => ({ slug: t.slug, name: t.name, emailDomains: t.emailDomains, fastLaneSampleRate: t.fastLaneSampleRate, shareBenchmarks: t.shareBenchmarks });
 
 export async function tenantFor(ctx: Ctx, user: User) {
   return view(await ctx.db.tenant.findUniqueOrThrow({ where: { id: user.tenantId } }));
