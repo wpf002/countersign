@@ -1,0 +1,10 @@
+Consensus Assessments Initiative Questionnaire v4.0.3,,,,
+Question ID,Question,CSP CAIQ Answer,SSRM Control Ownership,CSP Implementation Description (Optional/Recommended)
+IAM-14.1,"Are strong authentication capabilities defined, implemented, and evaluated?",Yes,CSP-owned,"Okta with WebAuthn enforced for all staff, ""no exceptions"""
+IAM-14.2,Are digital certificates or alternatives used for system identity?,Yes,CSP-owned,
+CEK-03.1,Are data at-rest and in-transit cryptographically protected?,Yes,Shared CSP and CSC,"TLS 1.2+ in transit, AES-256 at rest"
+TVM-06.1,Is independent penetration testing performed?,No,CSP-owned,Planned for Q3
+SEF-03.1,Are incident response plans established and maintained?,Yes,CSP-owned,
+SEF-04.1,Is the incident response plan tested at planned intervals?,No,CSP-owned,
+HRS-01.1,Are background verification policies established?,NA,CSP-owned,
+XYZ-99.1,Not a CCM question,Yes,,

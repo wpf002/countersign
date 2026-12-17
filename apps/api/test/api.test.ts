@@ -468,3 +468,26 @@ describe("outside-in signals", () => {
     for (const host of ["localhost", "169.254.169.254", "db.internal"]) await expect(scanDomain(host)).rejects.toBeInstanceOf(UnscannableDomain);
   });
 });
+
+describe("CAIQ import", () => {
+  it("maps a vendor's CAIQ onto the portal questionnaire without saving it", async () => {
+    const dana = await login("dana@example.com");
+    const sam = await login("sam@example.com");
+    const { id } = (await app.inject({ method: "POST", url: "/api/requests", payload: { ...intake, vendorName: `Caiq Vendor ${Date.now()}` }, headers: dana })).json();
+    const inv = (await app.inject({ method: "POST", url: `/api/requests/${id}/invites`, payload: { email: "sec@caiq.example" }, headers: sam })).json();
+    const token = inv.url.split("/portal/")[1];
+
+    const wrong = multipart({}, { name: "caiq.xlsx", content: Buffer.from("PK\x03\x04"), type: "application/octet-stream" });
+    expect((await app.inject({ method: "POST", url: `/api/portal/${token}/caiq`, payload: wrong.payload, headers: wrong.headers })).statusCode).toBe(415);
+    const empty = multipart({}, { name: "notes.csv", content: Buffer.from("name,value\nfoo,bar"), type: "text/csv" });
+    expect((await app.inject({ method: "POST", url: `/api/portal/${token}/caiq`, payload: empty.payload, headers: empty.headers })).statusCode).toBe(422);
+
+    const csv = multipart({}, { name: "caiq.csv", content: readFileSync(join(FIX, "caiq-sample.csv")), type: "text/csv" });
+    const res = await app.inject({ method: "POST", url: `/api/portal/${token}/caiq`, payload: csv.payload, headers: csv.headers });
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as { answers: { controlId: string; answer: string }[]; questionsRead: number };
+    expect(body.questionsRead).toBe(8);
+    expect(body.answers.find((a) => a.controlId === "MFA")?.answer).toBe("YES");
+    expect(await db.questionnaireAnswer.count({ where: { requestId: id } })).toBe(0);
+  });
+});

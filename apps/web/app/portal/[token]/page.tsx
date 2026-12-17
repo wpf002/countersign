@@ -124,8 +124,11 @@ export default function VendorPortal({ params }: { params: Promise<{ token: stri
           <section className="card">
             <div className="card-head">
               <h2>Security Questionnaire</h2>
-              <span className="muted small tnum">
-                {answered} of {p.controls.length}
+              <span className="row" style={{ gap: 12 }}>
+                <span className="muted small tnum">
+                  {answered} of {p.controls.length}
+                </span>
+                {!closed && p.controls.length > 0 && <CaiqImport token={token} onImport={(imported) => setAnswers((current) => ({ ...imported, ...Object.fromEntries(Object.entries(current).filter(([, v]) => v.answer)) }))} />}
               </span>
             </div>
             {p.controls.length === 0 ? (
@@ -259,6 +262,33 @@ function Documents({ p, closed, token, run, busy }: { p: Portal; closed: boolean
         )}
       </div>
     </section>
+  );
+}
+
+/** Prefills unanswered questions from the vendor's completed CAIQ; answers already given are kept. */
+function CaiqImport({ token, onImport }: { token: string; onImport: (answers: Draft) => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await api<{ answers: { controlId: string; answer: string; comment: string }[]; controlsFilled: number; controlsTotal: number }>(`/portal/${token}/caiq`, { method: "POST", body: fd });
+      onImport(Object.fromEntries(res.answers.map((a) => [a.controlId, { answer: a.answer, comment: a.comment }])));
+      toast(`${res.controlsFilled} of ${res.controlsTotal} filled from CAIQ. Review, then save.`);
+    } catch (e) {
+      toast((e as Error).message, true);
+    }
+    setBusy(false);
+  };
+  return (
+    <label className={`btn ${busy ? "disabled" : ""}`}>
+      <Icon name="upload" />
+      Import CAIQ
+      <input type="file" accept=".csv,text/csv" className="sr-only" disabled={busy} onChange={(e) => pick(e.target.files?.[0])} />
+    </label>
   );
 }
 

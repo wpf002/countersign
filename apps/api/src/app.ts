@@ -13,6 +13,7 @@ import { MAX_TEXT_CHARS, MAX_UPLOAD_BYTES, extractText, mimeFor, sha256, sniff }
 import { registerAuth, sessionUser } from "./auth.js";
 import * as lifecycle from "./lifecycle.js";
 import { markNotificationsSeen, notificationsFor, redactPortalLinks } from "./notifications.js";
+import { importCaiq } from "./caiq.js";
 import * as playbook from "./playbook.js";
 import { renewalSweep } from "./renewals.js";
 import * as svc from "./service.js";
@@ -261,6 +262,14 @@ export async function buildApp(opts: AppOptions) {
   app.post("/api/portal/:token/documents", portalLimit, async (req, reply) => {
     const inv = await svc.resolveInvite(ctx, tokenParam(req));
     return reply.code(201).send(await upload(req, inv.requestId, `vendor <${inv.email}>`, true));
+  });
+  app.post("/api/portal/:token/caiq", portalLimit, async (req) => {
+    const file = await req.file();
+    if (!file) throw new svc.HttpError(400, "No file");
+    const bytes = await file.toBuffer();
+    if (file.file.truncated) throw new svc.HttpError(413, "File too large (15 MB max)");
+    if (!/\.csv$/i.test(file.filename) || bytes.includes(0)) throw new svc.HttpError(415, "Upload the CAIQ as a CSV file");
+    return importCaiq(ctx, tokenParam(req), bytes.toString("utf8"));
   });
   app.post("/api/portal/:token/questions/:qid", portalLimit, async (req) => {
     const { qid } = z.object({ qid: z.string().max(40) }).parse(req.params);

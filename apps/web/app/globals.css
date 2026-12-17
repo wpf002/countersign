@@ -558,3 +558,4 @@ th.num .sort-btn { flex-direction: row-reverse; }
 .signal-btn { min-height: 32px; padding: 0 var(--s-2); }
 .signal-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
 .signal-list li { display: grid; grid-template-columns: 150px 1fr; align-items: baseline; gap: var(--s-3); }
+.btn:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }

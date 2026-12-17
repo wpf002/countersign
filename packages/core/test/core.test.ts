@@ -2,6 +2,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  mapCaiq,
+  parseCsv,
+  readCaiq,
   domainSignals,
   isPrivateAddress,
   isScannableDomain,
@@ -534,5 +537,28 @@ describe("outside-in signals", () => {
     for (const bad of ["localhost", "http://a.com", "a.com:8080", "a.com/x", "db.internal", "-a.com", "printer.local"]) expect(isScannableDomain(bad)).toBe(false);
     for (const ip of ["127.0.0.1", "10.2.3.4", "172.20.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1", "0.0.0.0"]) expect(isPrivateAddress(ip)).toBe(true);
     for (const ip of ["93.184.216.34", "172.32.0.1", "2606:4700::1111"]) expect(isPrivateAddress(ip)).toBe(false);
+  });
+});
+
+describe("CAIQ import", () => {
+  const rows = parseCsv(fx("caiq-sample.csv"));
+
+  it("parses quoted CSV with embedded commas and doubled quotes", () => {
+    expect(parseCsv('a,"b, c","d ""e"""\r\n1,2,3\n')).toEqual([["a", "b, c", 'd "e"'], ["1", "2", "3"]]);
+    expect(rows[2]![4]).toBe('Okta with WebAuthn enforced for all staff, "no exceptions"');
+  });
+
+  it("maps CCM question answers onto our controls and leaves unmapped ones out", () => {
+    const responses = readCaiq(rows);
+    expect(responses).toHaveLength(8);
+    const mapped = Object.fromEntries(mapCaiq(responses, ["MFA", "ENCRYPTION_REST", "PENTEST", "IR_PLAN", "BACKGROUND_CHECKS", "SSO", "LOGGING"]).map((a) => [a.controlId, a.answer]));
+    expect(mapped).toEqual({ MFA: "YES", ENCRYPTION_REST: "YES", PENTEST: "NO", IR_PLAN: "PARTIAL", BACKGROUND_CHECKS: "NA" });
+    const mfa = mapCaiq(responses, ["MFA"])[0]!;
+    expect(mfa.comment).toContain("From CAIQ IAM-14.1, IAM-14.2");
+    expect(mfa.comment).toContain("IAM-14.1: Okta with WebAuthn");
+  });
+
+  it("returns nothing for a file without a Question ID header", () => {
+    expect(readCaiq(parseCsv("name,value\nfoo,bar"))).toEqual([]);
   });
 });
