@@ -16,6 +16,10 @@ const schema = z.object({
   MAIL_FROM: z.string().default("Countersign <countersign@localhost>"),
   TICKET_WEBHOOK_URL: optionalUrl,
   TICKET_WEBHOOK_TOKEN: z.string().optional().transform((v) => v || undefined),
+  SERVICENOW_URL: optionalUrl,
+  SERVICENOW_USER: z.string().optional().transform((v) => v || undefined),
+  SERVICENOW_PASSWORD: z.string().optional().transform((v) => v || undefined),
+  SERVICENOW_TABLE: z.string().regex(/^[a-z][a-z0-9_]{1,79}$/, "SERVICENOW_TABLE must be a table name like sc_task").default("sc_task"),
   FILE_ENCRYPTION_KEY: z
     .string()
     .refine((v) => Buffer.from(v, "base64").length === ENCRYPTION_KEY_BYTES, "FILE_ENCRYPTION_KEY must be 32 bytes, base64. Generate with: openssl rand -base64 32"),
@@ -41,6 +45,8 @@ const schema = z.object({
 });
 
 const withRules = schema
+  .refine((e) => !e.SERVICENOW_URL || (e.SERVICENOW_USER && e.SERVICENOW_PASSWORD), { message: "SERVICENOW_URL needs SERVICENOW_USER and SERVICENOW_PASSWORD", path: ["SERVICENOW_URL"] })
+  .refine((e) => e.NODE_ENV !== "production" || !e.SERVICENOW_URL || e.SERVICENOW_URL.startsWith("https://"), { message: "SERVICENOW_URL must use https", path: ["SERVICENOW_URL"] })
   .refine((e) => !e.OIDC_ISSUER || (e.OIDC_CLIENT_ID && e.OIDC_CLIENT_SECRET), { message: "OIDC_ISSUER needs OIDC_CLIENT_ID and OIDC_CLIENT_SECRET", path: ["OIDC_ISSUER"] })
   .refine((e) => e.NODE_ENV !== "production" || e.OIDC_ISSUER, { message: "Production needs single sign-on (OIDC_ISSUER)", path: ["OIDC_ISSUER"] })
   .refine((e) => e.NODE_ENV !== "production" || e.S3_BUCKET, { message: "Production needs object storage for documents (S3_BUCKET)", path: ["S3_BUCKET"] })

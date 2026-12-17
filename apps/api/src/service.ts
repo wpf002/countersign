@@ -675,6 +675,7 @@ export async function ticketPayload(ctx: Ctx, user: User, requestId: string) {
       labels: ["countersign", p.tier.toLowerCase(), `risk-${p.residualRisk.toLowerCase()}`],
       description: `Tier: ${p.tier}\nResidual risk: ${p.residualRisk}\nReassess by: ${p.reassessBy ?? "n/a"}\nExceptions: ${p.exceptions.length}\nOpen escalations: ${p.summary.openEscalations}`,
     },
+    countersign: { requestId, reference: p.reference },
   };
 }
 

@@ -3,6 +3,7 @@ import { createDb } from "./db.js";
 import { loadEnv } from "./env.js";
 import { anthropicComplete } from "./lib/anthropic.js";
 import { deliverPending, transportsFromEnv } from "./lib/delivery.js";
+import { serviceNowFromEnv, syncTicketStates } from "./lib/servicenow.js";
 import { ocrStatus } from "./lib/ocr.js";
 import { renewalSweep } from "./renewals.js";
 import { slaSweep } from "./service.js";
@@ -16,13 +17,18 @@ const db = createDb(env.DATABASE_URL);
 const complete = env.ANTHROPIC_API_KEY ? anthropicComplete(env.ANTHROPIC_API_KEY, env.ANTHROPIC_MODEL) : undefined;
 const { app, ctx } = await buildApp({ db, env, complete, logger: true });
 
+const serviceNow = serviceNowFromEnv(env);
 const sweep = setInterval(() => {
   slaSweep(ctx).catch((e) => app.log.error(e, "SLA sweep failed"));
   renewalSweep(ctx).catch((e) => app.log.error(e, "Renewal sweep failed"));
   signalSweep(ctx).catch((e) => app.log.error(e, "Signal sweep failed"));
+  if (serviceNow)
+    syncTicketStates(db, serviceNow)
+      .then(({ failed }) => failed.length && app.log.warn({ failed }, "ServiceNow records could not be read"))
+      .catch((e) => app.log.error(e, "ServiceNow sync failed"));
 }, SWEEP_INTERVAL_MS);
 
-const transports = transportsFromEnv(env);
+const transports = transportsFromEnv(env, db);
 const delivery = setInterval(() => {
   deliverPending(db, transports).catch((e) => app.log.error(e, "Outbox delivery failed"));
 }, DELIVERY_INTERVAL_MS);

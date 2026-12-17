@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import type { Db } from "../db.js";
 import type { Env } from "../env.js";
+import { serviceNowFromEnv, serviceNowTransport } from "./servicenow.js";
 
 export type Channel = "EMAIL" | "SLACK" | "TICKET";
 
@@ -31,7 +32,7 @@ async function postJson(url: string, body: unknown, headers: Record<string, stri
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
 }
 
-export function transportsFromEnv(env: Env): Transports {
+export function transportsFromEnv(env: Env, db: Db): Transports {
   const transports: Transports = {};
   const slackUrl = env.SLACK_WEBHOOK_URL;
   if (slackUrl) transports.SLACK = (m) => postJson(slackUrl, { text: `*${m.subject}*\n${m.body}` });
@@ -50,8 +51,10 @@ export function transportsFromEnv(env: Env): Transports {
       await mailer.sendMail({ from: env.MAIL_FROM, to: m.to, subject: m.subject, text: m.body });
     };
   }
+  const serviceNow = serviceNowFromEnv(env);
   const ticketUrl = env.TICKET_WEBHOOK_URL;
-  if (ticketUrl) {
+  if (serviceNow) transports.TICKET = serviceNowTransport(db, serviceNow);
+  else if (ticketUrl) {
     const auth: Record<string, string> = env.TICKET_WEBHOOK_TOKEN ? { authorization: `Bearer ${env.TICKET_WEBHOOK_TOKEN}` } : {};
     transports.TICKET = (m) => postJson(ticketUrl, m.payload ?? { summary: m.subject, description: m.body }, auth);
   }

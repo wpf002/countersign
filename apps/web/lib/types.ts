@@ -65,6 +65,8 @@ export interface RequestDetail {
   submittedAt: string;
   closedAt: string | null;
   decisionNote: string | null;
+  ticketNumber: string | null;
+  ticketState: string | null;
   intake: {
     vendorName: string;
     serviceDescription: string;

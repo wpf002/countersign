@@ -121,6 +121,7 @@ The API drains the Outbox every 15 seconds. Each channel sends only when configu
 | Slack | `SLACK_WEBHOOK_URL` |
 | Email | `SMTP_URL` (`smtps://user:pass@host`), `MAIL_FROM` |
 | Ticket | `TICKET_WEBHOOK_URL`, optional `TICKET_WEBHOOK_TOKEN` (sent as a bearer token). Receives the approval ticket JSON. |
+| ServiceNow | `SERVICENOW_URL`, `SERVICENOW_USER`, `SERVICENOW_PASSWORD`, `SERVICENOW_TABLE` (default `sc_task`). Approval opens a record through the Table API, links its number on the request, and the sweep pulls its state back until it closes. Takes over from the ticket webhook when set. |
 
 Failures retry with backoff (1 minute doubling to 1 hour) and stop after 5 attempts. Admins requeue from the Outbox page.
 

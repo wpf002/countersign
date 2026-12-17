@@ -60,6 +60,16 @@ export function Gate({ r }: { r: RequestDetail }) {
           </span>
           <span>{escalations ? `${escalations} Open Escalation${escalations === 1 ? "" : "s"}` : "No Open Escalations"}</span>
         </li>
+        {r.ticketNumber && (
+          <li>
+            <span className="yes">
+              <Icon name="ticket" size={14} />
+            </span>
+            <span>
+              ServiceNow <span className="mono">{r.ticketNumber}</span> · {r.ticketState}
+            </span>
+          </li>
+        )}
       </ul>
     </section>
   );

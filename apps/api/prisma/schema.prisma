@@ -167,16 +167,21 @@ model VendorRequest {
   decidedById      String?
   decisionNote     String?
 
-  tasks        ReviewTask[]
-  events       TaskEvent[]
-  documents    Document[]
-  findings     Finding[]
-  answers      QuestionnaireAnswer[]
-  invites      VendorInvite[]
-  infoRequests InfoRequest[]
-  exceptions   RiskException[]
-  audit        AuditLog[]
-  renewals     EvidenceRenewal[]
+  tasks          ReviewTask[]
+  events         TaskEvent[]
+  documents      Document[]
+  findings       Finding[]
+  answers        QuestionnaireAnswer[]
+  invites        VendorInvite[]
+  infoRequests   InfoRequest[]
+  exceptions     RiskException[]
+  audit          AuditLog[]
+  renewals       EvidenceRenewal[]
+  /// ServiceNow record created for onboarding after approval
+  ticketNumber   String?
+  ticketSysId    String?
+  ticketState    String?
+  ticketSyncedAt DateTime?
 
   @@index([status])
   @@index([requesterId])
