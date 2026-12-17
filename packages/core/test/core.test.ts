@@ -3,6 +3,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   benchmarks,
+  classifyEvidence,
+  mapSig,
+  readSig,
+  readSigMapping,
   mapCaiq,
   parseCsv,
   readCaiq,
@@ -583,5 +587,36 @@ describe("cross-tenant benchmarks", () => {
     const clause = (tenantId: string, accepted: boolean) => ({ tenantId, key: "LIABILITY_CAP", title: "Liability cap", accepted });
     const result = benchmarks("me", [], [clause("me", true), clause("me", false), clause("a", false), clause("b", false), clause("c", true), clause("c", false)]);
     expect(result.clauseAcceptance).toEqual([{ key: "LIABILITY_CAP", title: "Liability cap", yours: 0.5, peers: 0.25, peerTenants: 3 }]);
+  });
+});
+
+describe("SIG Lite import", () => {
+  const sheet = parseCsv(["Ques Num,Question/Request,Response,Additional Information", "A.1,Is MFA required?,Yes,Okta for all staff", "A.2,MFA on admin consoles?,No,", "B.4,Encrypted at rest?,Yes,AES-256", "C.9,Unmapped,Yes,", "Header text,,,"].join("\n"));
+
+  it("reads question numbers and responses, skipping rows that aren't questions", () => {
+    expect(readSig(sheet).map((r) => [r.questionId, r.answer])).toEqual([["A.1", "YES"], ["A.2", "NO"], ["B.4", "YES"], ["C.9", "YES"]]);
+  });
+
+  it("maps answers through the organization's own mapping and combines mixed answers", () => {
+    const mapped = mapSig(readSig(sheet), ["MFA", "ENCRYPTION_REST", "PENTEST"], { MFA: ["A.1", "A.2"], ENCRYPTION_REST: ["b.4"] });
+    expect(mapped.map((m) => [m.controlId, m.answer])).toEqual([["MFA", "PARTIAL"], ["ENCRYPTION_REST", "YES"]]);
+    expect(mapped[0]!.comment).toContain("From SIG Lite A.1, A.2");
+  });
+
+  it("reads a mapping sheet and reports controls it doesn't know", () => {
+    const { mapping, unknown } = readSigMapping(parseCsv("question,control\nA.1,MFA\nA.2,mfa\nB.4,ENCRYPTION_REST\nC.1,TELEPATHY"), ["MFA", "ENCRYPTION_REST"]);
+    expect(mapping).toEqual({ MFA: ["A.1", "A.2"], ENCRYPTION_REST: ["B.4"] });
+    expect(unknown).toEqual(["TELEPATHY"]);
+  });
+});
+
+describe("trust-center package files", () => {
+  it("names evidence from the file name, then from the text", () => {
+    expect(classifyEvidence("Acme_SOC2_Type2_2026.pdf", "")).toBe("SOC2");
+    expect(classifyEvidence("acme-bridge-letter.pdf", "covers the period after our SOC 2 report")).toBe("BRIDGE_LETTER");
+    expect(classifyEvidence("report.pdf", "Executive summary of the penetration test performed by Bishop Labs")).toBe("PENTEST");
+    expect(classifyEvidence("cert.pdf", "CERTIFICATE OF LIABILITY INSURANCE ACORD 25")).toBe("INSURANCE");
+    expect(classifyEvidence("ISO-IEC-27001-certificate.pdf", "")).toBe("ISO27001");
+    expect(classifyEvidence("brochure.pdf", "Our product helps teams")).toBe("OTHER");
   });
 });

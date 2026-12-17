@@ -1,5 +1,6 @@
 import type { Db } from "../db.js";
 import { decryptBytes, encryptBytes, sealText } from "./crypto.js";
+import { openSecret, sealSecret } from "./integration-config.js";
 
 const BATCH_SIZE = 50;
 
@@ -29,4 +30,13 @@ export async function reencryptDocuments(db: Db, keys: readonly string[]): Promi
     }
     cursor = batch[batch.length - 1]!.id;
   }
+}
+
+/** Re-seals every stored integration secret under keys[0]. */
+export async function reencryptIntegrationSecrets(db: Db, keys: readonly string[]): Promise<number> {
+  const [current] = keys;
+  if (!current) throw new Error("No encryption key configured");
+  const rows = await db.integration.findMany({ select: { id: true, secret: true } });
+  for (const row of rows) await db.integration.update({ where: { id: row.id }, data: { secret: sealSecret(openSecret(row.secret, keys), current) } });
+  return rows.length;
 }

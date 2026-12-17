@@ -383,7 +383,7 @@ export async function portalView(ctx: Ctx, token: string) {
   const inv = await resolveInvite(ctx, token);
   const r = await ctx.db.vendorRequest.findUniqueOrThrow({
     where: { id: inv.requestId },
-    include: { vendor: true, documents: { where: { fromVendor: true }, select: { id: true, type: true, name: true, version: true, createdAt: true, current: true }, orderBy: { createdAt: "desc" } }, answers: true, infoRequests: { orderBy: { createdAt: "desc" } } },
+    include: { vendor: true, tenant: { select: { sigLiteMapping: true } }, documents: { where: { fromVendor: true }, select: { id: true, type: true, name: true, version: true, createdAt: true, current: true }, orderBy: { createdAt: "desc" } }, answers: true, infoRequests: { orderBy: { createdAt: "desc" } } },
   });
   const allDocs = await ctx.db.document.findMany({ where: { requestId: r.id, current: true }, select: { type: true, expiresAt: true } });
   const renewals = await ctx.db.evidenceRenewal.findMany({ where: { requestId: r.id, fulfilledAt: null }, select: { type: true, expiresAt: true }, orderBy: { expiresAt: "asc" } });
@@ -398,6 +398,7 @@ export async function portalView(ctx: Ctx, token: string) {
     answers: r.answers.map((a) => ({ controlId: a.controlId, answer: a.answer, comment: a.comment })),
     documents: r.documents,
     renewals,
+    sigLiteImport: r.tenant.sigLiteMapping !== null,
     questions: r.infoRequests.map((q) => ({ id: q.id, topic: q.taskType, message: q.message, response: q.response, createdAt: q.createdAt, respondedAt: q.respondedAt })),
   };
 }
@@ -635,6 +636,7 @@ export async function decide(ctx: Ctx, user: User, requestId: string, body: { de
   await ctx.db.vendorRequest.update({ where: { id: requestId }, data: { status: body.decision, closedAt: at, decidedById: user.id, decisionNote: body.note?.trim() || null } });
   await audit(ctx, requestId, actorLabel(user), `request.${body.decision.toLowerCase()}`, { note: body.note });
   await notify(ctx.db, { channel: "EMAIL", to: r.requester.email, subject: `${r.vendor.name} ${body.decision === "APPROVED" ? "approved" : "rejected"}`, body: body.note ?? `${r.reference} is approved. You can start using ${r.vendor.name}.` });
+  if (r.zipRequestId) await notify(ctx.db, { channel: "ZIP", to: r.zipRequestId, subject: `Countersign ${r.reference}: ${body.decision === "APPROVED" ? "Approved" : "Rejected"}`, body: body.note?.trim() || `${r.vendor.name} is approved.` });
   if (body.decision === "APPROVED") await notify(ctx.db, { channel: "TICKET", to: "PROC", subject: `Onboard vendor ${r.vendor.name}`, body: `${r.reference} approved`, payload: await ticketPayload(ctx, user, requestId) });
 }
 

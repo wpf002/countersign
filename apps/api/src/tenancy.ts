@@ -24,7 +24,7 @@ export function currentTenantId(): string {
 }
 
 /** Models that carry tenantId themselves. */
-const OWNED = new Set(["User", "Vendor", "VendorRequest", "AuditLog", "Outbox", "BaselineCase", "PlaybookVersion"]);
+const OWNED = new Set(["User", "Vendor", "VendorRequest", "AuditLog", "Outbox", "BaselineCase", "PlaybookVersion", "Integration"]);
 
 /** Models scoped through their parent: the filter reaches the parent's tenantId. */
 const THROUGH: Record<string, (tenantId: string) => object> = {

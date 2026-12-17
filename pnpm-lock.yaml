@@ -50,6 +50,9 @@ importers:
       fastify:
         specifier: ^5.2.0
         version: 5.12.9
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
       mammoth:
         specifier: ^1.8.0
         version: 1.13.1
@@ -1529,8 +1532,8 @@ packages:
   fastq@1.20.4:
     resolution: {integrity: sha512-DXbnWySn3mzP/SvO+hubRjbxbZceY0uO8HHbLhUTdLBzu1nUKaWUxLVnT+5jj8ehJ/SH/xpNKYFO4yE9YD5GSA==}
 
-  fflate@0.8.4:
-    resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
+  fflate@0.8.3:
+    resolution: {integrity: sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==}
 
   find-my-way@9.10.2:
     resolution: {integrity: sha512-gbLMuTm2FV5QiRh/eM0uhL4nyOvbSqqa2K3mASAtkIqxvY8ZmoLOCLMd2syLWT/SyhrvOR7GPxOKj/kcV6o8bg==}
@@ -3550,7 +3553,7 @@ snapshots:
   docx@9.16.2:
     dependencies:
       '@types/node': 26.6.12
-      fflate: 0.8.4
+      fflate: 0.8.3
       nanoid: 6.0.2
 
   dotenv@16.6.1: {}
@@ -3691,7 +3694,7 @@ snapshots:
     dependencies:
       reusify: 1.1.0
 
-  fflate@0.8.4: {}
+  fflate@0.8.3: {}
 
   find-my-way@9.10.2:
     dependencies:

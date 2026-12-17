@@ -191,6 +191,12 @@ model VendorRequest {
   ticketState    String?
   ticketSyncedAt DateTime?
 
+  /// Zip request this review was opened from
+  zipRequestId     String?
+  zipRequestNumber String?
+  zipLink          String?
+
+  @@unique([tenantId, zipRequestId])
   @@index([status])
   @@index([requesterId])
   @@index([tenantId])
@@ -455,6 +461,9 @@ model Tenant {
   fastLaneSampleRate Float?
   /// pooled anonymously into peer benchmarks; a tenant that opts out sees no peer figures either
   shareBenchmarks    Boolean           @default(true)
+  /// SIG Lite question numbers per questionnaire control, uploaded by an admin from their licensed copy
+  sigLiteMapping     Json?
+  integrations       Integration[]
   createdAt          DateTime          @default(now())
   users              User[]
   vendors            Vendor[]
@@ -463,4 +472,29 @@ model Tenant {
   outbox             Outbox[]
   baselineCases      BaselineCase[]
   playbookVersions   PlaybookVersion[]
+}
+
+enum IntegrationKind {
+  SLACK
+  TICKET_WEBHOOK
+  SERVICENOW
+  ZIP
+}
+
+/// An organization's own connection to an outside system. It overrides the deployment-wide setting for the same channel.
+model Integration {
+  id         String          @id @default(cuid())
+  tenantId   String          @default("default")
+  tenant     Tenant          @relation(fields: [tenantId], references: [id])
+  kind       IntegrationKind
+  /// non-secret settings (URLs, user names, table)
+  settings   Json
+  /// AES-256-GCM sealed with FILE_ENCRYPTION_KEY
+  secret     String
+  lastSyncAt DateTime?
+  lastError  String?
+  updatedBy  String
+  updatedAt  DateTime        @updatedAt
+
+  @@unique([tenantId, kind])
 }

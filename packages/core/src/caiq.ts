@@ -56,7 +56,8 @@ export function parseCsv(text: string): string[][] {
   return rows.filter((r) => r.some((cell) => cell.trim()));
 }
 
-export interface CaiqResponse {
+/** One answered question from a vendor's completed questionnaire (CAIQ or SIG Lite). */
+export interface SourceAnswer {
   questionId: string;
   answer: Answer;
   note: string;
@@ -70,22 +71,36 @@ function normalizeAnswer(raw: string): Answer | null {
   return null;
 }
 
+interface Columns {
+  id: RegExp;
+  answer: RegExp;
+  note: RegExp;
+  questionId: RegExp;
+}
+
 /** Finds the question-ID, answer and notes columns by header text, wherever the header row sits. */
-export function readCaiq(rows: string[][]): CaiqResponse[] {
-  const headerIndex = rows.findIndex((r) => r.some((c) => /question id/i.test(c)));
+function readSheet(rows: string[][], columns: Columns): SourceAnswer[] {
+  const headerIndex = rows.findIndex((r) => r.some((c) => columns.id.test(c)));
   if (headerIndex < 0) return [];
   const header = rows[headerIndex]!;
-  const idCol = header.findIndex((c) => /question id/i.test(c));
-  const answerCol = header.findIndex((c) => /answer/i.test(c) && !/question/i.test(c));
-  const noteCol = header.findIndex((c) => /implementation description|notes|comment/i.test(c));
+  const idCol = header.findIndex((c) => columns.id.test(c));
+  const answerCol = header.findIndex((c) => columns.answer.test(c) && !/question|additional/i.test(c));
+  const noteCol = header.findIndex((c) => columns.note.test(c));
   if (answerCol < 0) return [];
   return rows.slice(headerIndex + 1).flatMap((r) => {
     const questionId = (r[idCol] ?? "").trim().toUpperCase();
     const answer = normalizeAnswer(r[answerCol] ?? "");
-    if (!QUESTION_ID.test(questionId) || !answer) return [];
+    if (!columns.questionId.test(questionId) || !answer) return [];
     return [{ questionId, answer, note: noteCol >= 0 ? (r[noteCol] ?? "").trim() : "" }];
   });
 }
+
+export const readCaiq = (rows: string[][]) => readSheet(rows, { id: /question id/i, answer: /answer/i, note: /implementation description|notes|comment/i, questionId: QUESTION_ID });
+
+/** SIG Lite numbers questions like A.1 or SL.12; responses sit in a Response column. */
+const SIG_QUESTION_ID = /^[A-Z]{1,4}[.-]?\d+(?:\.\d+)*$/;
+export const readSig = (rows: string[][]) =>
+  readSheet(rows, { id: /ques(tion)?\.?\s*(num|no\b|#|id)|^serial|^ref/i, answer: /response|answer/i, note: /additional information|comment|notes/i, questionId: SIG_QUESTION_ID });
 
 function combine(answers: Answer[]): Answer {
   if (answers.includes("NO")) return answers.every((a) => a === "NO") ? "NO" : "PARTIAL";
@@ -100,14 +115,39 @@ export interface MappedAnswer {
 }
 
 /** One answer per mapped control: all Yes stays Yes, any No with a Yes becomes Partial. */
-export function mapCaiq(responses: CaiqResponse[], controlIds: readonly string[]): MappedAnswer[] {
+function mapAnswers(responses: SourceAnswer[], controlIds: readonly string[], sourceIds: (controlId: string) => readonly string[] | undefined, matches: (questionId: string, sourceId: string) => boolean, label: string): MappedAnswer[] {
   return controlIds.flatMap((controlId) => {
-    const ccm = CCM_MAPPING[controlId];
-    if (!ccm) return [];
-    const matched = responses.filter((r) => ccm.includes(r.questionId.slice(0, 6)));
+    const ids = sourceIds(controlId);
+    if (!ids?.length) return [];
+    const matched = responses.filter((r) => ids.some((id) => matches(r.questionId, id)));
     if (!matched.length) return [];
     const notes = matched.filter((r) => r.note).map((r) => `${r.questionId}: ${r.note}`);
-    const comment = [`From CAIQ ${matched.map((r) => r.questionId).join(", ")}`, ...notes].join("\n").slice(0, MAX_COMMENT);
+    const comment = [`From ${label} ${matched.map((r) => r.questionId).join(", ")}`, ...notes].join("; ").slice(0, MAX_COMMENT);
     return [{ controlId, answer: combine(matched.map((r) => r.answer)), comment }];
   });
+}
+
+const CCM_ID_LENGTH = "IAM-14".length;
+export const mapCaiq = (responses: SourceAnswer[], controlIds: readonly string[]) => mapAnswers(responses, controlIds, (id) => CCM_MAPPING[id], (q, ccm) => q.slice(0, CCM_ID_LENGTH) === ccm, "CAIQ");
+
+/** SIG Lite question numbers per control. The question set is licensed, so each organization supplies its own mapping. */
+export type SigMapping = Record<string, string[]>;
+
+export const mapSig = (responses: SourceAnswer[], controlIds: readonly string[], mapping: SigMapping) => mapAnswers(responses, controlIds, (id) => mapping[id], (q, sig) => q === sig.toUpperCase(), "SIG Lite");
+
+/** Reads a two-column mapping sheet (SIG question number, control ID). Rows naming an unknown control are returned, not kept. */
+export function readSigMapping(rows: string[][], knownControls: readonly string[]): { mapping: SigMapping; unknown: string[] } {
+  const mapping: SigMapping = {};
+  const unknown: string[] = [];
+  for (const [rawQuestion = "", rawControl = ""] of rows) {
+    const question = rawQuestion.trim().toUpperCase();
+    const control = rawControl.trim().toUpperCase();
+    if (!SIG_QUESTION_ID.test(question)) continue;
+    if (!knownControls.includes(control)) {
+      unknown.push(control || "(blank)");
+      continue;
+    }
+    mapping[control] = [...new Set([...(mapping[control] ?? []), question])];
+  }
+  return { mapping, unknown };
 }

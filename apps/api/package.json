@@ -12,7 +12,8 @@
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx --env-file=../../.env prisma/seed.ts",
     "db:reset": "prisma migrate reset --force --skip-seed && tsx --env-file=../../.env prisma/seed.ts",
-    "rotate-key": "tsx --env-file=../../.env src/scripts/rotate-key.ts"
+    "rotate-key": "tsx --env-file=../../.env src/scripts/rotate-key.ts",
+    "create-tenant": "tsx --env-file=../../.env src/scripts/create-tenant.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1190.0",
@@ -26,6 +27,7 @@
     "@prisma/client": "^7.10.1",
     "docx": "9.16.2",
     "fastify": "^5.2.0",
+    "fflate": "0.8.3",
     "mammoth": "^1.8.0",
     "nodemailer": "10.6.7",
     "openid-client": "6.9.1",

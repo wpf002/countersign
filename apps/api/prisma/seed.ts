@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Intake } from "@countersign/core";
+import { CONTROLS, parseCsv, readSigMapping, type Intake } from "@countersign/core";
 import { createDb, type User } from "../src/db.js";
 import { loadEnv } from "../src/env.js";
 import { sha256 } from "../src/lib/extract.js";
@@ -35,7 +35,7 @@ const DEFAULT_TENANT = "default";
 
 async function wipe() {
   await db.$executeRawUnsafe(
-    `TRUNCATE "AuditLog","Outbox","RiskException","InfoRequest","VendorInvite","QuestionnaireAnswer","Finding","Document","TaskEvent","ReviewTask","VendorRequest","Vendor","BaselineCase","User" RESTART IDENTITY CASCADE`,
+    `TRUNCATE "AuditLog","Outbox","RiskException","InfoRequest","VendorInvite","QuestionnaireAnswer","Finding","Document","TaskEvent","ReviewTask","VendorRequest","Vendor","BaselineCase","Integration","User" RESTART IDENTITY CASCADE`,
   );
   await asSystem(async () => {
     await db.playbookVersion.deleteMany({ where: { tenantId: { not: DEFAULT_TENANT } } });
@@ -69,6 +69,8 @@ async function main() {
   const u: Record<string, User> = {};
   for (const p of PEOPLE) u[p.role] = await db.user.create({ data: p });
   const baselineCount = await svc.importBaseline(ctx, fx("baseline-sample.csv"), "synthetic-demo");
+  const sigMapping = readSigMapping(parseCsv(fx("sig-lite-mapping-sample.csv")), CONTROLS.map((c) => c.id)).mapping;
+  await db.tenant.update({ where: { id: DEFAULT_TENANT }, data: { sigLiteMapping: sigMapping } });
 
   const intake = (o: Partial<Intake> & Pick<Intake, "vendorName" | "serviceDescription">): Intake => ({
     businessJustification: "Team needs this to hit Q1 goals; current workaround is spreadsheets.",

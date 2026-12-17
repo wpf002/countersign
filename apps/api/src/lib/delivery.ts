@@ -1,9 +1,12 @@
 import nodemailer from "nodemailer";
 import type { Db } from "../db.js";
 import type { Env } from "../env.js";
-import { serviceNowFromEnv, serviceNowTransport } from "./servicenow.js";
+import type { ResolvedIntegrations } from "./integration-config.js";
+import { assertPublicUrl } from "./outbound.js";
+import { serviceNowClient, serviceNowFromEnv, serviceNowTransport } from "./servicenow.js";
+import { zipClient, zipTransport, type Zip } from "./zip.js";
 
-export type Channel = "EMAIL" | "SLACK" | "TICKET";
+export type Channel = "EMAIL" | "SLACK" | "TICKET" | "ZIP";
 
 export interface OutboxMessage {
   to: string;
@@ -58,6 +61,37 @@ export function transportsFromEnv(env: Env, db: Db): Transports {
     const auth: Record<string, string> = env.TICKET_WEBHOOK_TOKEN ? { authorization: `Bearer ${env.TICKET_WEBHOOK_TOKEN}` } : {};
     transports.TICKET = (m) => postJson(ticketUrl, m.payload ?? { summary: m.subject, description: m.body }, auth);
   }
+  return transports;
+}
+
+/** Organization that owns the deployment-wide Slack and ticket settings; others must set their own. */
+export const DEFAULT_TENANT = "default";
+
+/**
+ * Email goes through the deployment's SMTP for everyone. Slack and tickets use the organization's own
+ * integration, and fall back to the deployment's settings only for the default organization, so one
+ * organization's messages never land in another's channel.
+ */
+export function transportsForTenant(env: Env, db: Db, tenantId: string, own: ResolvedIntegrations, zipFor: (apiKey: string) => Zip = zipClient): Transports {
+  const deployment = transportsFromEnv(env, db);
+  const transports: Transports = tenantId === DEFAULT_TENANT ? deployment : deployment.EMAIL ? { EMAIL: deployment.EMAIL } : {};
+  const production = env.NODE_ENV === "production";
+  if (own.SLACK) {
+    const url = own.SLACK.secret;
+    transports.SLACK = (m) => postJson(url, { text: `*${m.subject}*\n${m.body}` });
+  }
+  if (own.SERVICENOW) {
+    const { url, user, table } = own.SERVICENOW.settings;
+    transports.TICKET = serviceNowTransport(db, serviceNowClient({ url, user, table, password: own.SERVICENOW.secret }, () => assertPublicUrl(url, production)));
+  } else if (own.TICKET_WEBHOOK) {
+    const { settings, secret } = own.TICKET_WEBHOOK;
+    const auth: Record<string, string> = secret ? { authorization: `Bearer ${secret}` } : {};
+    transports.TICKET = async (m) => {
+      await assertPublicUrl(settings.url, production);
+      await postJson(settings.url, m.payload ?? { summary: m.subject, description: m.body }, auth);
+    };
+  }
+  if (own.ZIP) transports.ZIP = zipTransport(zipFor(own.ZIP.secret));
   return transports;
 }
 

@@ -13,7 +13,8 @@ import { MAX_TEXT_CHARS, MAX_UPLOAD_BYTES, extractText, mimeFor, sha256, sniff }
 import { registerAuth, sessionUser } from "./auth.js";
 import * as lifecycle from "./lifecycle.js";
 import { markNotificationsSeen, notificationsFor, redactPortalLinks } from "./notifications.js";
-import { importCaiq } from "./caiq.js";
+import { importQuestionnaire, type QuestionnaireFormat } from "./caiq.js";
+import { importTrustPackage } from "./trust-import.js";
 import * as playbook from "./playbook.js";
 import { renewalSweep } from "./renewals.js";
 import * as svc from "./service.js";
@@ -29,6 +30,9 @@ declare module "fastify" {
   }
 }
 
+
+/** Every zip archive starts with the local file header signature PK. */
+const ZIP_MAGIC = [0x50, 0x4b];
 
 const intakeSchema = z.object({
   vendorName: z.string().trim().min(2).max(120),
@@ -259,6 +263,13 @@ export async function buildApp(opts: AppOptions) {
 
   app.get("/api/tenant", async (req) => tenants.tenantFor(ctx, auth(req)));
   app.put("/api/tenant", async (req) => tenants.updateTenant(ctx, auth(req), tenants.tenantSettingsSchema.parse(req.body)));
+  app.get("/api/tenant/integrations", async (req) => tenants.listIntegrations(ctx, auth(req)));
+  app.put("/api/tenant/integrations/:kind", async (req) => tenants.saveIntegration(ctx, auth(req), tenants.kindSchema.parse(req.params).kind, req.body));
+  app.delete("/api/tenant/integrations/:kind", async (req, reply) => {
+    await tenants.removeIntegration(ctx, auth(req), tenants.kindSchema.parse(req.params).kind);
+    return reply.code(204).send();
+  });
+  app.put("/api/tenant/sig-mapping", async (req) => tenants.saveSigMapping(ctx, auth(req), await csvUpload(req, "mapping")));
 
   const scanLimit = { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } };
   app.get("/api/vendors/:id/signals", async (req) => signals.latestScan(ctx, auth(req), idParam(req)));
@@ -279,13 +290,25 @@ export async function buildApp(opts: AppOptions) {
     const inv = await svc.resolveInvite(ctx, tokenParam(req));
     return reply.code(201).send(await upload(req, inv.requestId, `vendor <${inv.email}>`, true));
   });
-  app.post("/api/portal/:token/caiq", portalLimit, async (req) => {
+  const csvUpload = async (req: FastifyRequest, label: string) => {
     const file = await req.file();
     if (!file) throw new svc.HttpError(400, "No file");
     const bytes = await file.toBuffer();
     if (file.file.truncated) throw new svc.HttpError(413, "File too large (15 MB max)");
-    if (!/\.csv$/i.test(file.filename) || bytes.includes(0)) throw new svc.HttpError(415, "Upload the CAIQ as a CSV file");
-    return importCaiq(ctx, tokenParam(req), bytes.toString("utf8"));
+    if (!/\.csv$/i.test(file.filename) || bytes.includes(0)) throw new svc.HttpError(415, `Upload the ${label} as a CSV file`);
+    return bytes.toString("utf8");
+  };
+  const importRoutes: [string, QuestionnaireFormat, string][] = [["caiq", "CAIQ", "CAIQ"], ["sig", "SIG_LITE", "SIG Lite"]];
+  for (const [path, format, label] of importRoutes) {
+    app.post(`/api/portal/:token/${path}`, portalLimit, async (req) => importQuestionnaire(ctx, tokenParam(req), await csvUpload(req, label), format));
+  }
+  app.post("/api/portal/:token/package", portalLimit, async (req, reply) => {
+    const file = await req.file();
+    if (!file) throw new svc.HttpError(400, "No file");
+    const bytes = await file.toBuffer();
+    if (file.file.truncated) throw new svc.HttpError(413, "File too large (15 MB max)");
+    if (bytes[0] !== ZIP_MAGIC[0] || bytes[1] !== ZIP_MAGIC[1]) throw new svc.HttpError(415, "Upload the trust-center export as a .zip file");
+    return reply.code(201).send(await importTrustPackage(ctx, tokenParam(req), bytes));
   });
   app.post("/api/portal/:token/questions/:qid", portalLimit, async (req) => {
     const { qid } = z.object({ qid: z.string().max(40) }).parse(req.params);

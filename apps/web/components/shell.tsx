@@ -10,7 +10,7 @@ import { Avatar, useDialogFocus } from "./primitives";
 import { NotificationBell } from "./notifications";
 import { isReviewer, publish, useMe } from "./session";
 
-interface NavItem { href: string; label: string; icon: IconName; reviewerOnly: boolean }
+interface NavItem { href: string; label: string; icon: IconName; reviewerOnly: boolean; adminOnly?: boolean }
 const NAV: NavItem[] = [
   { href: "/", label: "Requests", icon: "list", reviewerOnly: false },
   { href: "/queue", label: "My Queue", icon: "inbox", reviewerOnly: true },
@@ -18,7 +18,9 @@ const NAV: NavItem[] = [
   { href: "/playbook", label: "Playbook", icon: "book", reviewerOnly: true },
   { href: "/metrics", label: "Metrics", icon: "chart", reviewerOnly: true },
   { href: "/outbox", label: "Outbox", icon: "send", reviewerOnly: true },
+  { href: "/settings", label: "Settings", icon: "sliders", reviewerOnly: true, adminOnly: true },
 ];
+const canSee = (n: NavItem, me: Me | null | undefined) => (!n.reviewerOnly || isReviewer(me)) && (!n.adminOnly || me?.role === "ADMIN");
 const BARE_ROUTES = ["/portal", "/login"];
 
 const isActive = (href: string, path: string) => (href === "/" ? path === "/" || path.startsWith("/requests") : path.startsWith(href));
@@ -42,7 +44,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [bare]);
 
   if (bare) return <>{children}</>;
-  const items = NAV.filter((n) => !n.reviewerOnly || isReviewer(me));
+  const items = NAV.filter((n) => canSee(n, me));
   return (
     <div className="shell">
       <a href="#content" className="skip-link">
@@ -135,7 +137,7 @@ interface PaletteItem { href: string; label: string; hint: string; group: "Pages
 function paletteItems(me: Me, rows: ListRow[], query: string): PaletteItem[] {
   const pages: PaletteItem[] = [
     { href: "/requests/new", label: "New Request", hint: "Create", group: "Pages" },
-    ...NAV.filter((n) => !n.reviewerOnly || isReviewer(me)).map((n) => ({ href: n.href, label: n.label, hint: "Go To", group: "Pages" as const })),
+    ...NAV.filter((n) => canSee(n, me)).map((n) => ({ href: n.href, label: n.label, hint: "Go To", group: "Pages" as const })),
   ];
   const requests: PaletteItem[] = rows.map((r) => ({ href: `/requests/${r.id}`, label: r.vendor, hint: `${r.reference} · ${humanize(r.status)}`, group: "Requests" }));
   const q = query.trim().toLowerCase();

@@ -70,6 +70,22 @@ export function Gate({ r }: { r: RequestDetail }) {
             </span>
           </li>
         )}
+        {r.zipRequestNumber && (
+          <li>
+            <span className="yes">
+              <Icon name="link" size={14} />
+            </span>
+            <span>
+              {r.zipLink?.startsWith("https://") ? (
+                <a href={r.zipLink} target="_blank" rel="noreferrer">
+                  Zip Request {r.zipRequestNumber}
+                </a>
+              ) : (
+                `Zip Request ${r.zipRequestNumber}`
+              )}
+            </span>
+          </li>
+        )}
       </ul>
     </section>
   );

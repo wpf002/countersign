@@ -17,15 +17,28 @@ export interface ServiceNow {
   state(sysId: string): Promise<string>;
 }
 
+export interface ServiceNowConfig {
+  url: string;
+  user: string;
+  password: string;
+  table: string;
+}
+
 export function serviceNowFromEnv(env: Env): ServiceNow | null {
   if (!env.SERVICENOW_URL || !env.SERVICENOW_USER || !env.SERVICENOW_PASSWORD) return null;
-  const table = new URL(`/api/now/table/${env.SERVICENOW_TABLE}`, env.SERVICENOW_URL).toString();
+  return serviceNowClient({ url: env.SERVICENOW_URL, user: env.SERVICENOW_USER, password: env.SERVICENOW_PASSWORD, table: env.SERVICENOW_TABLE });
+}
+
+/** `beforeCall` runs ahead of every request, so an organization's own URL is re-checked each time. */
+export function serviceNowClient(config: ServiceNowConfig, beforeCall: () => Promise<unknown> = async () => undefined): ServiceNow {
+  const table = new URL(`/api/now/table/${config.table}`, config.url).toString();
   const headers = {
     accept: "application/json",
     "content-type": "application/json",
-    authorization: `Basic ${Buffer.from(`${env.SERVICENOW_USER}:${env.SERVICENOW_PASSWORD}`).toString("base64")}`,
+    authorization: `Basic ${Buffer.from(`${config.user}:${config.password}`).toString("base64")}`,
   };
   const call = async (url: string, init: RequestInit) => {
+    await beforeCall();
     const res = await fetch(url, { ...init, headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
     if (!res.ok) throw new Error(`ServiceNow HTTP ${res.status}`);
     return recordSchema.parse(await res.json()).result;

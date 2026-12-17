@@ -2,7 +2,7 @@
 
 Vendor approvals with legal, security and privacy review in one place. A requester fills in a five-minute intake. Countersign tiers the vendor, opens the reviews in parallel, reviews the MSA against your playbook, reads the SOC 2, cross-checks the vendor's questionnaire, and produces an approval package with citations, exceptions and a reassessment date. Every finding is a recommendation. A named person makes every decision.
 
-This is v1.0. Roadmap, research and UX review are in [docs/](docs/roadmap.md). Its job in the pilot is to prove or kill one claim: **centralized intake, risk-based routing and assisted legal/security review cut time-to-approve without missing more risk.**
+This is v2.0. Roadmap, research and UX review are in [docs/](docs/roadmap.md). Its job in the pilot is to prove or kill one claim: **centralized intake, risk-based routing and assisted legal/security review cut time-to-approve without missing more risk.**
 
 ## Where It Sits
 
@@ -57,7 +57,9 @@ Sign in at `/login` as any seeded person. Demo sign-in is on outside production;
 13. **Leo** → Playbook → change a threshold (Breach Notification, Preferred Notice 24), Check to see which gold-set outcomes move, then Publish with a note. New contracts are reviewed with the new version.
 14. **Vendor portal** on Brightline HR → Import CAIQ with `fixtures/caiq-sample.csv` fills the blank questions.
 15. **Vendors** → Pinecrest shows its insurance certificate Requested: the renewal sweep emailed the vendor a fresh link 40 days before expiry. Signals → Scan Now checks a vendor's domain.
-16. **Metrics** → Peers compares your cycle times and clause acceptance with other organizations once three contribute.
+16. **Vendor portal** → Import Trust Center with `fixtures/trust-package-sample.zip` adds the SOC 2 and insurance certificate it contains. Import SIG Lite with `fixtures/sig-lite-sample.csv` (the seed loads `fixtures/sig-lite-mapping-sample.csv` as the mapping).
+17. **Alex (Admin)** → Settings: organization details, Slack, ticket webhook, ServiceNow and Zip connections, and the SIG Lite mapping.
+18. **Metrics** → Peers compares your cycle times and clause acceptance with other organizations once three contribute.
 
 Press ⌘K anywhere to jump to a page or request.
 
@@ -128,6 +130,8 @@ The API drains the Outbox every 15 seconds. Each channel sends only when configu
 | Ticket | `TICKET_WEBHOOK_URL`, optional `TICKET_WEBHOOK_TOKEN` (sent as a bearer token). Receives the approval ticket JSON. |
 | ServiceNow | `SERVICENOW_URL`, `SERVICENOW_USER`, `SERVICENOW_PASSWORD`, `SERVICENOW_TABLE` (default `sc_task`). Approval opens a record through the Table API, links its number on the request, and the sweep pulls its state back until it closes. Takes over from the ticket webhook when set. |
 
+These variables serve the default organization. Every other organization connects its own Slack, ticket webhook, ServiceNow and Zip on Settings, so its messages never use another organization's channels. Email goes through the deployment's SMTP for all.
+
 Failures retry with backoff (1 minute doubling to 1 hour) and stop after 5 attempts. Admins requeue from the Outbox page.
 
 ### Single Sign-On
@@ -142,7 +146,8 @@ Register `http://localhost:3000/api/auth/oidc/callback` (or `${WEB_ORIGIN}/api/a
 | `pnpm test` | Core unit tests + API integration tests (needs Postgres) |
 | `pnpm db:seed` | Wipe and reseed demo data |
 | `pnpm db:migrate` | New migration after a schema change |
-| `pnpm --filter @countersign/api rotate-key` | Re-encrypt every document under the current key |
+| `pnpm --filter @countersign/api rotate-key` | Re-encrypt every document and integration secret under the current key |
+| `pnpm --filter @countersign/api create-tenant --slug acme --name Acme --domain acme.com --admin-email it@acme.com --admin-name "Ida Admin"` | Add an organization and its first admin |
 
 ## Running The Pilot
 
@@ -150,7 +155,3 @@ Register `http://localhost:3000/api/auth/oidc/callback` (or `${WEB_ORIGIN}/api/a
 2. Replace `fixtures/gold-labels.json` with 20–30 contracts their lawyers label, then have legal set their positions on the Playbook page. Publish is refused if the new positions miss a labelled escalation.
 3. Shadow mode on historical contracts, then 15–20 live requests.
 4. Read Metrics. Targets: Fast Lane −40% median elapsed, others −20%, reviewer minutes −30%, high-severity recall ≥ 90%, precision ≥ 70%, zero critical misses, ≥ 70% of findings kept.
-
-## Not Built Yet
-
-SIG Lite mapping (licensed question set), SafeBase and Whistic import (partner-gated APIs), Zip sync (approvals post the ticket payload to `TICKET_WEBHOOK_URL` instead). Details in [docs/roadmap.md](docs/roadmap.md).

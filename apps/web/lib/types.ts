@@ -66,6 +66,8 @@ export interface RequestDetail {
   closedAt: string | null;
   decisionNote: string | null;
   ticketNumber: string | null;
+  zipRequestNumber: string | null;
+  zipLink: string | null;
   ticketState: string | null;
   intake: {
     vendorName: string;

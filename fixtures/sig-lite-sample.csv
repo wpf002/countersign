@@ -1,0 +1,8 @@
+Sample answer sheet in the SIG Lite layout (question text is illustrative),,,
+Ques Num,Question/Request,Response,Additional Information
+SL.1,Is multi-factor authentication required for workforce access?,Yes,Okta Verify for all staff
+SL.2,Is multi-factor authentication required on administrative consoles?,Yes,
+SL.3,Is single sign-on offered to customers?,No,On the roadmap
+SL.4,Is data encrypted in transit?,Yes,TLS 1.2+
+SL.6,Is an independent penetration test performed annually?,Yes,Last test March 2026
+SL.9,Is there a clean desk policy?,Yes,

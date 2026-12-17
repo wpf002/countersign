@@ -15,3 +15,4 @@ export * from "./renewals.js";
 export * from "./signals.js";
 export * from "./caiq.js";
 export * from "./benchmarks.js";
+export * from "./trust-package.js";

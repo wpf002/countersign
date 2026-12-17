@@ -28,7 +28,7 @@ Verified with core unit tests, API integration tests against Postgres, a product
 | Notifications | Bell with unread count and a tray fed by the outbox |
 | UI | Optimistic finding actions with rollback. Requests, Vendors and Queue tables become labeled cards under 720px. |
 
-## v1.2 (Match The Leaders)
+## v1.2 (Match The Leaders, Built)
 
 | Area | Shipped |
 |---|---|
@@ -39,11 +39,9 @@ Verified with core unit tests, API integration tests against Postgres, a product
 | Evidence reuse | A new request for a vendor copies its newest current SOC 2, ISO 27001, pen test, insurance, BCP and bridge letter from earlier requests, skipping anything within 30 days of expiry, and re-runs the security review. |
 | ServiceNow | Approval opens a record through the Table API and links its number on the request. The sweep reads its state back until it closes. |
 
-Not built:
-
-- **SIG Lite mapping.** Shared Assessments licenses the question set; mapping needs a licensed copy.
-- **SafeBase and Whistic import.** Both APIs are partner-gated. Evidence reuse covers repeat vendors until there's access.
-- **Zip sync.** Zip's API isn't public. Approvals still post the ticket payload to `TICKET_WEBHOOK_URL`, which Zip can receive.
+| SIG Lite | Shared Assessments licenses the question set, so each organization uploads its own mapping (SIG question number to control) on Settings. Vendors then import their completed SIG Lite on the portal the same way as a CAIQ. |
+| Trust-center import | Vendors upload the zip their trust center exports (SafeBase, Whistic and similar). Each PDF, DOCX or text file is added and typed from its title and opening text. Capped at 25 files and 60 MB unpacked. |
+| Zip | With an API key on Settings, the sweep opens a review for each Zip security review awaiting approval (riskiest intake assumed, since Zip sends no data classification), links it, and posts the decision back as a comment on the Zip request. |
 
 ## v2.0 (Built)
 
@@ -51,5 +49,5 @@ Not built:
 |---|---|
 | Outside-in signals | Scan Now checks the vendor's domain for TLS expiry, HSTS, SPF and DMARC (private addresses refused). Approved vendors are rescanned weekly and a worse result posts to Slack. Shown in the Signals column on Vendors. |
 | Evidence expiry | 60, 30 and 7 days before a SOC 2, ISO 27001, insurance, pen test or bridge letter lapses, the vendor gets a fresh portal link to upload the new one. The upload closes the renewal. Shown as Requested on Vendors. |
-| Multi-tenant | Every user, vendor, request, audit entry, outbox message, baseline and playbook version belongs to one organization. The Prisma client scopes every query to the caller's organization (`apps/api/src/tenancy.ts`) and refuses tenant data to anonymous callers. New SSO users join the organization that lists their email domain. Admins set the Fast Lane sample rate per organization. |
+| Multi-tenant | Admins manage the organization (name, email domains, sample rate, benchmark sharing) and its own Slack, ticket webhook, ServiceNow and Zip connections on Settings. Credentials are sealed with `FILE_ENCRYPTION_KEY`; the deployment's own Slack and ticket settings serve only the default organization. Operators add organizations with `create-tenant`. Every user, vendor, request, audit entry, outbox message, baseline and playbook version belongs to one organization. The Prisma client scopes every query to the caller's organization (`apps/api/src/tenancy.ts`) and refuses tenant data to anonymous callers. New SSO users join the organization that lists their email domain. Admins set the Fast Lane sample rate per organization. |
 | Benchmarks | Metrics → Peers shows your median cycle time per tier and the share of flagged clauses signed as written next to the pooled figure for other organizations. Peer figures need at least three contributing organizations and never name them. An organization that turns sharing off sees no peer figures. |

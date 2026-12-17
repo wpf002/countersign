@@ -15,6 +15,7 @@ interface Portal {
   answers: { controlId: string; answer: string; comment: string | null }[];
   documents: { id: string; type: string; name: string; version: number; createdAt: string }[];
   renewals: { type: string; expiresAt: string }[];
+  sigLiteImport: boolean;
   questions: { id: string; topic: string; message: string; response: string | null; createdAt: string }[];
 }
 
@@ -128,7 +129,7 @@ export default function VendorPortal({ params }: { params: Promise<{ token: stri
                 <span className="muted small tnum">
                   {answered} of {p.controls.length}
                 </span>
-                {!closed && p.controls.length > 0 && <CaiqImport token={token} onImport={(imported) => setAnswers((current) => ({ ...imported, ...Object.fromEntries(Object.entries(current).filter(([, v]) => v.answer)) }))} />}
+                {!closed && p.controls.length > 0 && <QuestionnaireImports token={token} sigLite={p.sigLiteImport} onImport={(imported) => setAnswers((current) => ({ ...imported, ...Object.fromEntries(Object.entries(current).filter(([, v]) => v.answer)) }))} />}
               </span>
             </div>
             {p.controls.length === 0 ? (
@@ -213,6 +214,14 @@ function Documents({ p, closed, token, run, busy }: { p: Portal; closed: boolean
     <section className="card">
       <div className="card-head">
         <h2>Documents</h2>
+        {!closed && (
+          <ImportButton<PackageImport>
+            label="Import Trust Center"
+            accept=".zip,application/zip"
+            url={`/portal/${token}/package`}
+            onResult={(res) => run(async () => undefined, `${res.added.length} added${res.skipped.length ? `, ${res.skipped.length} skipped: ${res.skipped.map((f) => f.name).join(", ")}` : ""}`)}
+          />
+        )}
       </div>
       <div className="card-pad stack">
         <ul className="checklist" style={{ padding: 0 }}>
@@ -266,29 +275,47 @@ function Documents({ p, closed, token, run, busy }: { p: Portal; closed: boolean
 }
 
 /** Prefills unanswered questions from the vendor's completed CAIQ; answers already given are kept. */
-function CaiqImport({ token, onImport }: { token: string; onImport: (answers: Draft) => void }) {
+interface QuestionnaireImport { answers: { controlId: string; answer: string; comment: string }[]; controlsFilled: number; controlsTotal: number }
+interface PackageImport { added: { name: string; type: string }[]; skipped: { name: string; reason: string }[] }
+
+/** A file picker styled as a button that posts the file and hands back the parsed response. */
+function ImportButton<T>({ label, accept, url, onResult }: { label: string; accept: string; url: string; onResult: (result: T) => void }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  const pick = async (file: File | undefined) => {
+  const pick = async (input: HTMLInputElement) => {
+    const file = input.files?.[0];
     if (!file) return;
     setBusy(true);
     try {
       const fd = new FormData();
       fd.append("file", file);
-      const res = await api<{ answers: { controlId: string; answer: string; comment: string }[]; controlsFilled: number; controlsTotal: number }>(`/portal/${token}/caiq`, { method: "POST", body: fd });
-      onImport(Object.fromEntries(res.answers.map((a) => [a.controlId, { answer: a.answer, comment: a.comment }])));
-      toast(`${res.controlsFilled} of ${res.controlsTotal} filled from CAIQ. Review, then save.`);
+      onResult(await api<T>(url, { method: "POST", body: fd }));
     } catch (e) {
       toast((e as Error).message, true);
     }
+    input.value = "";
     setBusy(false);
   };
   return (
     <label className={`btn ${busy ? "disabled" : ""}`}>
       <Icon name="upload" />
-      Import CAIQ
-      <input type="file" accept=".csv,text/csv" className="sr-only" disabled={busy} onChange={(e) => pick(e.target.files?.[0])} />
+      {label}
+      <input type="file" accept={accept} className="sr-only" disabled={busy} onChange={(e) => pick(e.currentTarget)} />
     </label>
+  );
+}
+
+function QuestionnaireImports({ token, sigLite, onImport }: { token: string; sigLite: boolean; onImport: (answers: Draft) => void }) {
+  const toast = useToast();
+  const apply = (source: string) => (res: QuestionnaireImport) => {
+    onImport(Object.fromEntries(res.answers.map((a) => [a.controlId, { answer: a.answer, comment: a.comment }])));
+    toast(`${res.controlsFilled} of ${res.controlsTotal} filled from ${source}. Review, then save.`);
+  };
+  return (
+    <>
+      <ImportButton<QuestionnaireImport> label="Import CAIQ" accept=".csv,text/csv" url={`/portal/${token}/caiq`} onResult={apply("CAIQ")} />
+      {sigLite && <ImportButton<QuestionnaireImport> label="Import SIG Lite" accept=".csv,text/csv" url={`/portal/${token}/sig`} onResult={apply("SIG Lite")} />}
+    </>
   );
 }
 
