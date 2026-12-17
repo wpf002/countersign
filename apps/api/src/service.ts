@@ -36,6 +36,7 @@ import { activePlaybook, goldCorpus } from "./lib/playbook-store.js";
 import type { DocumentStore } from "./lib/storage.js";
 import type { ScanDomain } from "./lib/domain-scan.js";
 import { notify } from "./lib/notify.js";
+import { reuseVendorEvidence } from "./lib/evidence-reuse.js";
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) {
@@ -123,6 +124,11 @@ export async function createRequest(ctx: Ctx, user: User, intake: Intake) {
   if (sampled) await ctx.db.vendorRequest.update({ where: { id: req.id }, data: { sampled } });
   await ctx.db.taskEvent.createMany({ data: req.tasks.map((t) => ({ taskId: t.id, requestId: req.id, status: "QUEUED" as const, at, actor: "system" })) });
   await audit(ctx, req.id, actorLabel(user), "request.created", { tier: decision.tier, reasons: decision.reasons, policy: decision.policyVersion });
+  const reused = await reuseVendorEvidence(ctx.db, { id: req.id, vendorId: vendor.id }, at);
+  if (reused.length) {
+    await audit(ctx, req.id, "system", "evidence.reused", { types: reused });
+    await analyzeSecurity(ctx, req.id);
+  }
   for (const t of req.tasks) {
     await notify(ctx.db, { channel: "SLACK", to: `#vendor-${t.type.toLowerCase()}`, subject: `New ${t.type.toLowerCase()} review: ${vendor.name}`, body: `${reference(req.number)} · ${humanTier(decision.tier)} · Due ${dueLabel(t.slaDueAt)}` });
   }

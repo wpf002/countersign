@@ -491,3 +491,25 @@ describe("CAIQ import", () => {
     expect(await db.questionnaireAnswer.count({ where: { requestId: id } })).toBe(0);
   });
 });
+
+describe("evidence reuse", () => {
+  it("carries a vendor's current SOC 2 onto its next request but not near-expiry or per-deal documents", async () => {
+    const dana = await login("dana@example.com");
+    const sam = await login("sam@example.com");
+    const name = `Reuse Vendor ${Date.now()}`;
+    const first = (await app.inject({ method: "POST", url: "/api/requests", payload: { ...intake, vendorName: name }, headers: dana })).json();
+    const later = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+    for (const [type, file, expiresAt] of [["SOC2", "soc2-northwind.pdf", later(300)], ["INSURANCE", "soc2-northwind.pdf", later(10)], ["MSA", "soc2-northwind.pdf", ""]] as const) {
+      const mp = multipart(expiresAt ? { type, expiresAt } : { type }, { name: `${type}.pdf`, content: readFileSync(join(FIX, file)), type: "application/pdf" });
+      expect((await app.inject({ method: "POST", url: `/api/requests/${first.id}/documents`, payload: mp.payload, headers: { ...sam, ...mp.headers } })).statusCode).toBe(201);
+    }
+
+    const second = (await app.inject({ method: "POST", url: "/api/requests", payload: { ...intake, vendorName: name }, headers: dana })).json();
+    const view = (await app.inject({ method: "GET", url: `/api/requests/${second.id}`, headers: sam })).json() as { documents: { type: string; uploadedBy: string }[] };
+    expect(view.documents.map((d) => d.type)).toEqual(["SOC2"]);
+    expect(view.documents[0]!.uploadedBy).toBe(`reused from CS-${String(first.number).padStart(4, "0")}`);
+    const download = await app.inject({ method: "GET", url: `/api/documents/${(await db.document.findFirstOrThrow({ where: { requestId: second.id } })).id}/download`, headers: sam });
+    expect(download.statusCode).toBe(200);
+    expect(download.rawPayload.equals(readFileSync(join(FIX, "soc2-northwind.pdf")))).toBe(true);
+  });
+});
